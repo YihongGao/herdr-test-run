@@ -300,9 +300,9 @@ export default class QaChecklist extends View {
   }
 
   focusChip(t) {
-    const [label, color] = this.noteFocused ? ["Typing note · Esc to leave", t.accent]
-      : this.handle.is_focused() ? ["Keys active", t.accent]
-      : ["Click to use keys", t.muted];
+    const [label, color] = this.noteFocused ? ["Writing note · Esc to finish", t.accent]
+      : this.handle.is_focused() ? ["Shortcuts on", t.accent]
+      : ["Shortcuts off · click to use", t.muted];
     return h_flex().flex_none().gap(5).items_center().text_size(11.5).text_color(t.muted)
       .child(div().size(6).rounded(3).bg(color))
       .child(label);
