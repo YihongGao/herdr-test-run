@@ -14,7 +14,6 @@ const NOTE_SAVE_DELAY_MS = 600;
 const BUSY = new Set(["working", "blocked"]);
 const LANG_KEY = "checklist.lang";
 const OVERVIEW = null;
-const CASE_TABS_START = 2; // the overview tab and the divider come first in the tab strip
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class Checklist extends View {
@@ -40,6 +39,7 @@ export default class Checklist extends View {
     this.rowIndex = new Map();
     this.handle = cx.focus_handle();
     this.tabScroll = ScrollHandle.new();
+    this.tabReveals = [];
     this.bodyScroll = ScrollHandle.new();
     this.notes = Object.fromEntries(LANGS.map((lang) => [lang, this.makeNote(lang)]));
 
@@ -47,6 +47,7 @@ export default class Checklist extends View {
       this.doc = EXAMPLE;
       this.file = "/example.json";
       this.open("C2");
+      this.tabReveals = [];
       return;
     }
     if (!this.file) {
@@ -162,9 +163,22 @@ export default class Checklist extends View {
       this.cursor = id;
       this.setNoteValue(this.findCase(id)?.note ?? "");
     }
-    const tabIndex = id === OVERVIEW ? 0 : CASE_TABS_START + this.ordered().findIndex((c) => c.id === id);
-    this.tabScroll.scroll_to_item(tabIndex);
+    this.revealTab(id);
     this.bodyScroll.scroll_to_item(0);
+  }
+
+  // Show the open case's tab with a neighbour on each side, so the strip shows there is more to either side.
+  // scroll_to_item takes one request per layout, so render hands them over one frame at a time; the tab itself goes last.
+  revealTab(id) {
+    const cases = this.ordered();
+    const i = cases.findIndex((c) => c.id === id);
+    this.tabReveals = i < 0 ? [] : [Math.max(0, i - 1), Math.min(cases.length - 1, i + 1), i];
+  }
+
+  stepTabReveal(cx) {
+    if (!this.tabReveals.length) return;
+    this.tabScroll.scroll_to_item(this.tabReveals.shift());
+    if (this.tabReveals.length) cx.timer.after(16, (cx) => cx.notify());
   }
 
   // Overview first, then every case: the order of the tab strip and of ←/→.
@@ -345,6 +359,7 @@ export default class Checklist extends View {
 
   render(cx) {
     this.flushQueue(cx);
+    this.stepTabReveal(cx);
     const t = theme();
     const view = this.view();
     const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
@@ -427,9 +442,11 @@ export default class Checklist extends View {
       this.t("overview"));
     const divider = div().flex_none().w(1).h(14).mx(4).bg(t.border);
     const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id));
-    return div().flex_none().h(36).px(8).border_b_1().border_color(t.border)
-      .child(h_flex().id("qa-tabs").size_full().items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
-        .child(overview).child(divider).children(cases));
+    return h_flex().flex_none().h(36).px(8).items_center().border_b_1().border_color(t.border)
+      .child(overview)
+      .child(divider)
+      .child(h_flex().id("qa-tabs").flex_1().min_w(0).h_full().items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
+        .children(cases));
   }
 
   progressBar(t, s) {
