@@ -1,0 +1,9 @@
+{
+  "name": "herdr-qa-checklist",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "herdr-app check mods/qa-checklist"
+  }
+}
