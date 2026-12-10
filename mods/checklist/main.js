@@ -383,7 +383,7 @@ export default class Checklist extends View {
       .child(div().w(18).h(18).flex_none().rounded(9).bg(t.raised).text_size(11).font_semibold().text_color(t.muted)
         .flex().items_center().justify_center().child(String(i + 1)))
       .child(v_flex().flex_1().min_w(0).gap(4)
-        .child(this.stepPart(t, `step-${c.id}-${i}-action`, "DO", t.muted, s.action))
+        .child(div().px(6).child(this.stepPart(t, `step-${c.id}-${i}-action`, "DO", t.muted, s.action)))
         .child(div().px(6).py(4).rounded(4).bg(t.accent + "14")
           .child(this.stepPart(t, `step-${c.id}-${i}-expected`, "EXPECT", t.accent, s.expected))))));
   }
@@ -392,8 +392,9 @@ export default class Checklist extends View {
     const on = statusOf(c) === value;
     const color = this.markColor(t, value);
     return h_flex().id(`${value}-${c.id}`).h(28).px(14).items_center().rounded(6).border_1()
-      .border_color(on ? color : t.input).bg(on ? color + "26" : t.raised).text_size(12).font_medium()
-      .text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+      .border_color(on ? color : color + "80").bg(on ? color : color + "14").text_size(12)
+      .when(on, (el) => el.font_semibold()).when(!on, (el) => el.font_medium())
+      .text_color(on ? t.background : color).cursor_pointer().hover((s) => s.opacity(0.85))
       .on_click((_e, cx) => {
         this.select(c.id);
         if (this.mark(value, cx) !== "fail") this.handle.focus();
