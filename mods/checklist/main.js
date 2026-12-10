@@ -593,13 +593,13 @@ export default class Checklist extends View {
       .cursor_pointer().hover((st) => st.opacity(0.88))
       .on_click((_e, cx) => this.submit(cx)).child(this.t("submit"));
     const hint = this.t(ready ? "allMarked" : onCase ? "caseHints" : "indexHints");
-    return h_flex().px(14).py(10).gap(8).items_center().border_t_1().border_color(t.border)
-      .when(onCase, (el) => el
-        .child(this.navButton(t, "qa-previous", `← ${this.t("previous")}`, -1))
-        .child(this.navButton(t, "qa-next", `${this.t("next")} →`, 1)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .when(Boolean(this.footer), (el) => el.child(this.footerMessage(t)))
-        .child(div().text_size(11.5).text_color(ready ? t.foreground : t.muted).truncate().child(hint)))
-      .child(submit);
+    return v_flex().px(14).pt(10).pb(8).gap(6).border_t_1().border_color(t.border)
+      .child(h_flex().gap(8).items_center()
+        .when(onCase, (el) => el
+          .child(this.navButton(t, "qa-previous", `← ${this.t("previous")}`, -1))
+          .child(this.navButton(t, "qa-next", `${this.t("next")} →`, 1)))
+        .child(div().flex_1().min_w(0).when(Boolean(this.footer), (el) => el.child(this.footerMessage(t))))
+        .child(submit))
+      .child(div().text_size(11.5).text_color(ready ? t.foreground : t.muted).whitespace_normal().child(hint));
   }
 }
