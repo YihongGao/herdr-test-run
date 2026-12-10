@@ -14,6 +14,7 @@ const NOTE_SAVE_DELAY_MS = 600;
 const BUSY = new Set(["working", "blocked"]);
 const LANG_KEY = "checklist.lang";
 const OVERVIEW = null;
+const CASE_TABS_START = 2; // the overview tab and the divider come first in the tab strip
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class Checklist extends View {
@@ -161,7 +162,7 @@ export default class Checklist extends View {
       this.cursor = id;
       this.setNoteValue(this.findCase(id)?.note ?? "");
     }
-    const tabIndex = id === OVERVIEW ? 0 : 1 + this.ordered().findIndex((c) => c.id === id);
+    const tabIndex = id === OVERVIEW ? 0 : CASE_TABS_START + this.ordered().findIndex((c) => c.id === id);
     this.tabScroll.scroll_to_item(tabIndex);
     this.bodyScroll.scroll_to_item(0);
   }
@@ -403,26 +404,32 @@ export default class Checklist extends View {
     return { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.foreground }[status];
   }
 
-  tab(t, id, label, color, tinted) {
+  statusIcon(t, status) {
+    if (status === "pending") return div().size(9).flex_none().rounded(5).border_1().border_color(t.muted);
+    return svg(`mods/checklist/icons/${status}.svg`).size(12).flex_none().text_color(this.markColor(t, status));
+  }
+
+  tab(t, id, icon, label) {
     const on = this.page === id;
-    return div().id(`tab-${id ?? "overview"}`).flex_none().h(26).px(9).flex().items_center().rounded(6).text_size(12)
-      .border_color(on ? t.accent : tinted ? color + "80" : t.border).when(on, (el) => el.border_2().font_semibold()).when(!on, (el) => el.border_1())
-      .bg(tinted ? color + "1a" : t.background).text_color(color)
-      .cursor_pointer().hover((s) => s.opacity(0.85))
+    return v_flex().id(`tab-${id ?? "overview"}`).flex_none().h_full().cursor_pointer()
       .on_click((_e, cx) => { this.open(id); this.handle.focus(); cx.notify(); })
-      .child(label);
+      .child(h_flex().flex_1().px(8).gap(5).items_center().text_size(12.5)
+        .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold())
+        .hover((s) => s.text_color(t.foreground))
+        .child(icon)
+        .child(label))
+      .child(div().h(2).mx(4).rounded(1).when(on, (el) => el.bg(t.accent)));
   }
 
   tabStrip(t, ordered) {
-    const tabs = [this.tab(t, OVERVIEW, this.t("overview"), t.accent, true)];
-    for (const c of ordered) {
-      const status = statusOf(c);
-      const label = status === "pending" ? c.id : `${MARKS[status]} ${c.id}`;
-      tabs.push(this.tab(t, c.id, label, this.markColor(t, status), status !== "pending"));
-    }
-    return div().flex_none().h(44).px(14).pb(8).border_b_1().border_color(t.border)
-      .child(h_flex().id("qa-tabs").size_full().gap(6).items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
-        .children(tabs));
+    const overview = this.tab(t, OVERVIEW,
+      svg("mods/checklist/icons/list.svg").size(13).flex_none().text_color(this.page === OVERVIEW ? t.accent : t.muted),
+      this.t("overview"));
+    const divider = div().flex_none().w(1).h(14).mx(4).bg(t.border);
+    const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id));
+    return div().flex_none().h(36).px(8).border_b_1().border_color(t.border)
+      .child(h_flex().id("qa-tabs").size_full().items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
+        .child(overview).child(divider).children(cases));
   }
 
   progressBar(t, s) {
