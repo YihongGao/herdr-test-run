@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, terminals, shared, setShared } from "herdr";
+import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, shared, setShared } from "herdr";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, groupCases, statusOf,
   failedWithoutNote, submitMessage, nextPending, openingPage,
@@ -11,7 +11,6 @@ import { LANGS, LANG_LABELS, resolveLang, tr } from "./strings.js";
 const MARKS = { pass: "✓", fail: "✗", skip: "–", pending: "○" };
 const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
-const BUSY = new Set(["working", "blocked"]);
 const LANG_KEY = "checklist.lang";
 const OVERVIEW = null;
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
@@ -30,8 +29,6 @@ export default class Checklist extends View {
     this.cursor = null;
     this.opened = false;
     this.footer = null;
-    this.queued = null;
-    this.sending = false;
     this.saving = false;
     this.saveAgain = false;
     this.noteSeq = 0;
@@ -207,8 +204,7 @@ export default class Checklist extends View {
 
   edit(id, change, cx) {
     this.edits.set(id, { ...(this.edits.get(id) ?? {}), ...change });
-    this.footer = this.queued ? { key: "changedAfterSubmit" } : null;
-    this.queued = null;
+    this.footer = null;
     this.save(cx);
   }
 
@@ -268,10 +264,6 @@ export default class Checklist extends View {
     return this.agentProp ?? (typeof this.doc?.agent === "string" ? this.doc.agent : null);
   }
 
-  agentStatus(agent) {
-    return terminals().find((t) => t.address === agent)?.status ?? null;
-  }
-
   submit(cx) {
     const view = this.view();
     if (!view) return;
@@ -285,21 +277,14 @@ export default class Checklist extends View {
     }
     const previousSubmit = view.submittedAt;
     this.footer = { key: "saving" };
-    this.queued = null;
     cx.notify();
     cx.spawn(async (cx) => {
       const saved = await this.save(cx, new Date().toISOString());
       if (!saved?.ok) return;
       const agent = this.agent();
       const message = submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit });
-      if (!agent) {
-        this.footer = { key: "noAgent" };
-      } else if (BUSY.has(this.agentStatus(agent))) {
-        this.queued = { agent, message };
-        this.footer = { key: "queued", vars: { agent } };
-      } else {
-        await this.send(agent, message, cx);
-      }
+      if (!agent) this.footer = { key: "noAgent" };
+      else await this.send(agent, message, cx);
       cx.notify();
     });
   }
@@ -312,24 +297,6 @@ export default class Checklist extends View {
     let detail = (r.stderr || r.stdout).trim();
     try { detail = JSON.parse(r.stdout || r.stderr).error?.message ?? detail; } catch {}
     this.footer = { error: true, key: "notNotified", vars: { agent, detail } };
-  }
-
-  flushQueue(cx) {
-    if (!this.queued || this.sending || BUSY.has(this.agentStatus(this.queued.agent))) return;
-    const { agent, message } = this.queued;
-    this.queued = null;
-    this.sending = true;
-    cx.spawn(async (cx) => {
-      await this.send(agent, message, cx);
-      this.sending = false;
-      cx.notify();
-    });
-  }
-
-  cancelQueue(cx) {
-    this.queued = null;
-    this.footer = { key: "cancelled" };
-    cx.notify();
   }
 
   onKey(e, cx) {
@@ -358,7 +325,6 @@ export default class Checklist extends View {
   }
 
   render(cx) {
-    this.flushQueue(cx);
     this.stepTabReveal(cx);
     const t = theme();
     const view = this.view();
@@ -574,9 +540,7 @@ export default class Checklist extends View {
     const color = f.error ? t.ansi1 : t.muted;
     return h_flex().gap(6).min_w(0).text_size(12)
       .when(Boolean(f.ok), (el) => el.child(div().flex_none().text_color(t.ansi2).font_semibold().child("✓")))
-      .child(div().flex_1().min_w(0).text_color(color).child(this.message(f)))
-      .when(Boolean(this.queued), (el) => el.child(div().id("qa-cancel-queue").flex_none().text_color(t.accent).cursor_pointer()
-        .on_click((_e, cx) => this.cancelQueue(cx)).child(this.t("cancel"))));
+      .child(div().flex_1().min_w(0).text_color(color).child(this.message(f)));
   }
 
   navButton(t, id, label, delta) {
