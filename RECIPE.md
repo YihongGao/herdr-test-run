@@ -70,11 +70,12 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 
   ```sh
   pane=$(herdr-app ls | jq -r --arg t "$HC_TERMINAL_ID" '.. | objects | select(.terminal? == $t) | .pane' | head -1)
-  herdr-app do pane.split "$(jq -nc --arg pane "$pane" --arg file "$PWD/.test-run/run.json" --arg agent "$HC_TERMINAL_ID" \
+  herdr-app do pane.split "$(jq -nc --arg pane "$pane" --arg file "$(pwd -P)/.test-run/run.json" --arg agent "$HC_TERMINAL_ID" \
     '{direction:"right",pane:$pane,mod:"test-run",props:{file:$file,agent:$agent}}')"
   ```
 
-- **Props:** `file` (absolute path to the case file, required), `agent` (the terminal to notify, such as `$HC_TERMINAL_ID`; falls back to the file's `agent`), `lang` (`"en"` or `"zh-TW"`).
+- **Herdr:** 0.1.16 or later (`checking()` and `watchFolder(...).cancel()` arrived there); tested on 0.1.21.
+- **Props:** `file` (absolute path to the case file with no symlinks in it, required), `agent` (the terminal to notify, such as `$HC_TERMINAL_ID`; falls back to the file's `agent`), `lang` (`"en"` or `"zh-TW"`).
 - **The case file**, version 1:
 
   ```json
@@ -115,6 +116,7 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 - `overflow_x_scrollbar()` fills its parent: put the scrolling case tabs inside a fixed-height row, or the strip eats the page.
 - `ScrollHandle.scroll_to_item` takes one request per layout. Revealing the neighbours and then the open tab takes three frames, so `render` hands them over one at a time with `cx.timer.after(16)`. Drop that queue in `check` mode, where render runs once and a pending timer is reported as stranded.
 - `watchFolder` reports the folder as well as files; reload when either the case file or its folder is named. The file is re-read after every change, so a large file costs a parse per edit.
+- On macOS `watchFolder` reports real paths: a case file opened as `/tmp/x/run.json` is reported as `/private/tmp/x/run.json`: it never matches, and the pane misses the agent's edits (the first read works, so it looks fine). `herdr` has no way to resolve a symlink, so the agent passes a real path: `$(pwd -P)`, not `$PWD`.
 - Windows: one file has several path forms. `watchFolder` reports `\\?\C:\dir\run.json`, an agent in Git Bash passes `/c/dir/run.json` (its `$PWD`), others `C:\dir\run.json`. Compared as given, a change never matches the case file, and the pane misses the agent's edits. So on Windows only (`window()?.platform`), bring every path to `C:/dir/run.json` before using or comparing it, and compare without letter case. Leave paths untouched on macOS and Linux, where a backslash is a legal filename character, and during `herdr-app check`, where `window()` is null.
 - Icon paths are `mods/test-run/icons/…`. If the folder is renamed on install, rename these paths too.
 - `writeTextFile` and `watchFolder` work on this machine only: the case file must be local, even when the agent's space runs elsewhere.
