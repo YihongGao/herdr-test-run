@@ -109,7 +109,7 @@ Click the pane, or move into it with `pane.go`, to use them.
 | u | undo the last mark | undo the last mark |
 | Shift+Enter | submit | submit |
 
-Pass and Skip move on to the next untested case. Fail stays and opens the note.
+Pass and Skip move on to the next untested case. Fail opens the note, unless the case already has one: then it moves on too.
 
 ## Notifications
 

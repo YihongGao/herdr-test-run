@@ -3,7 +3,7 @@ import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, shared, setShared } from "herdr";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, groupCases, statusOf,
-  failedWithoutNote, submitMessage, nextPending, openingPage,
+  failedWithoutNote, submitMessage, nextPending, openingPage, afterMark,
 } from "./caseFile.js";
 import { EXAMPLE } from "./example.js";
 import { createSaveQueue } from "./saveQueue.js";
@@ -218,8 +218,12 @@ export default class TestRun extends View {
     const next = previous === status ? "pending" : status;
     this.undo.push({ id: c.id, status: previous });
     this.edit(c.id, { status: next }, cx);
-    if (next === "fail") this.note.focus();
-    else if (next !== "pending") this.advanceFrom(c.id);
+    const then = afterMark(next, this.note.value());
+    if (then === "note") this.note.focus();
+    else {
+      this.leaveNote();
+      if (then === "advance") this.advanceFrom(c.id);
+    }
     cx.notify();
     return next;
   }
@@ -520,9 +524,7 @@ export default class TestRun extends View {
       .border_color(on ? color : color + "80").bg(on ? color : color + "14").text_size(12)
       .when(on, (el) => el.font_semibold()).when(!on, (el) => el.font_medium())
       .text_color(on ? t.background : color).cursor_pointer().hover((s) => s.opacity(0.85))
-      .on_click((_e, cx) => {
-        if (this.mark(value, cx) !== "fail") this.handle.focus();
-      })
+      .on_click((_e, cx) => this.mark(value, cx))
       .child(svg(`mods/test-run/icons/${value}.svg`).size(14).flex_none().text_color(on ? t.background : color))
       .child(this.t(value));
   }

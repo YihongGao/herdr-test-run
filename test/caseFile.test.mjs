@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parseCaseFile, summarize, groupCases, applyEdits, serialize,
-  failedWithoutNote, submitMessage, saveEdits, nextPending, openingPage,
+  failedWithoutNote, submitMessage, saveEdits, nextPending, openingPage, afterMark,
 } from "../mods/test-run/caseFile.js";
 
 const base = () => ({
@@ -133,4 +133,13 @@ test("saveEdits refuses a broken file instead of overwriting it", async () => {
   const r = await saveEdits(io, "/x.json", new Map([["C1", { status: "pass" }]]));
   assert.equal(r.ok, false);
   assert.equal(io.text, "{ half written");
+});
+
+test("afterMark moves on unless a failed case still needs its note", () => {
+  assert.equal(afterMark("pass", ""), "advance");
+  assert.equal(afterMark("skip", ""), "advance");
+  assert.equal(afterMark("fail", ""), "note");
+  assert.equal(afterMark("fail", "  "), "note");
+  assert.equal(afterMark("fail", "Cart emptied"), "advance");
+  assert.equal(afterMark("pending", "anything"), "stay");
 });

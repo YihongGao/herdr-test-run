@@ -49,6 +49,14 @@ export function summarize(doc) {
   return { ...counts, total: doc.cases.length };
 }
 
+// What the pane does after a mark: open the next untested case, put the cursor in
+// the note (a failed case with no note yet), or stay (the mark was cleared).
+export function afterMark(status, note) {
+  if (status === "pending") return "stay";
+  if (status === "fail" && !(note ?? "").trim()) return "note";
+  return "advance";
+}
+
 export function nextPending(cases, fromId) {
   const start = cases.findIndex((c) => c.id === fromId);
   for (let k = 1; k <= cases.length; k++) {
