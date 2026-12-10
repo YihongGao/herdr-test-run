@@ -1,0 +1,45 @@
+export const EXAMPLE = {
+  version: 1,
+  title: "Checkout flow acceptance",
+  env: "Local · http://localhost:3000",
+  agent: null,
+  submittedAt: null,
+  cases: [
+    {
+      id: "C1",
+      group: "Main flow",
+      title: "Pay with a saved card",
+      preconditions: "Signed in as a user with one saved card",
+      steps: [
+        { action: "Add any item and open **Checkout**", expected: "The saved card is selected" },
+        { action: "Press **Pay**", expected: "The receipt page shows the order number" },
+      ],
+      status: "pass",
+      note: "",
+    },
+    {
+      id: "C2",
+      group: "Main flow",
+      title: "Change the delivery address",
+      steps: [{ action: "Edit the address on the summary", expected: "The new address is shown and the total updates" }],
+      status: "fail",
+      note: "Total did not update until reload",
+    },
+    {
+      id: "C3",
+      group: "Main flow",
+      title: "Apply a discount code",
+      steps: [{ action: "Enter `WELCOME10`", expected: "10% off the subtotal" }],
+      status: "pending",
+      note: "",
+    },
+    {
+      id: "C4",
+      group: "Edge cases",
+      title: "Card declined",
+      steps: [{ action: "Pay with test card 4000 0000 0000 0002", expected: "A decline message, the cart is kept" }],
+      status: "skip",
+      note: "",
+    },
+  ],
+};
