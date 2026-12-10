@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   parseCaseFile, summarize, groupCases, applyEdits, serialize,
   failedWithoutNote, submitMessage, saveEdits, nextPending, openingPage,
-} from "../mods/checklist/caseFile.js";
+} from "../mods/test-run/caseFile.js";
 
 const base = () => ({
   version: 1,
@@ -47,9 +47,9 @@ test("submit message carries failed notes and pending ids on one line", () => {
   doc.cases[2].note = "Total did not\nupdate";
   assert.equal(
     submitMessage("/x.json", doc),
-    '[checklist] Results submitted: /x.json (passed 0/3, failed 1, skipped 0, pending 2). Failed: C3 "Total did not update". Pending: C1, C2.',
+    '[test-run] Results submitted: /x.json (passed 0/3, failed 1, skipped 0, pending 2). Failed: C3 "Total did not update". Pending: C1, C2.',
   );
-  assert.match(submitMessage("/x.json", { ...doc, submittedAt: "2026-12-10T00:00:00Z" }), /^\[checklist\] Results resubmitted:/);
+  assert.match(submitMessage("/x.json", { ...doc, submittedAt: "2026-12-10T00:00:00Z" }), /^\[test-run\] Results resubmitted:/);
 });
 
 test("submit message shortens long notes and long lists", () => {

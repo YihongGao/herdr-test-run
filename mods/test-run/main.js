@@ -11,12 +11,12 @@ import { LANGS, LANG_LABELS, resolveLang, tr } from "./strings.js";
 const MARKS = { pass: "✓", fail: "✗", skip: "–", pending: "○" };
 const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
-const LANG_KEY = "checklist.lang";
+const LANG_KEY = "test-run.lang";
 const OVERVIEW = null;
 const DRAFT_HINT_DELAY_MS = 3000;
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
-export default class Checklist extends View {
+export default class TestRun extends View {
   init(_props, cx) {
     const p = props() ?? {};
     this.file = typeof p.file === "string" ? p.file : null;
@@ -405,7 +405,7 @@ export default class Checklist extends View {
 
   statusIcon(t, status) {
     if (status === "pending") return div().size(9).flex_none().rounded(5).border_1().border_color(t.muted);
-    return svg(`mods/checklist/icons/${status}.svg`).size(12).flex_none().text_color(this.markColor(t, status));
+    return svg(`mods/test-run/icons/${status}.svg`).size(12).flex_none().text_color(this.markColor(t, status));
   }
 
   tab(t, id, icon, label) {
@@ -422,7 +422,7 @@ export default class Checklist extends View {
 
   tabStrip(t, ordered) {
     const overview = this.tab(t, OVERVIEW,
-      svg("mods/checklist/icons/list.svg").size(13).flex_none().text_color(this.page === OVERVIEW ? t.accent : t.muted),
+      svg("mods/test-run/icons/list.svg").size(13).flex_none().text_color(this.page === OVERVIEW ? t.accent : t.muted),
       this.t("overview"));
     const divider = div().flex_none().w(1).h(14).mx(4).bg(t.border);
     const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id));
@@ -521,7 +521,7 @@ export default class Checklist extends View {
       .on_click((_e, cx) => {
         if (this.mark(value, cx) !== "fail") this.handle.focus();
       })
-      .child(svg(`mods/checklist/icons/${value}.svg`).size(14).flex_none().text_color(on ? t.background : color))
+      .child(svg(`mods/test-run/icons/${value}.svg`).size(14).flex_none().text_color(on ? t.background : color))
       .child(this.t(value));
   }
 

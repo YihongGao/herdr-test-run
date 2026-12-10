@@ -1,8 +1,8 @@
-# Checklist for Herdr
+# Test Run for Herdr
 
-A [Herdr](https://herdr.dev) mod for walking through acceptance tests with your coding agent. The agent writes the test cases to a JSON file and opens a pane beside itself; you go through one case at a time, mark it Pass, Fail or Skip, note what went wrong, and press Submit. The results land in the same file, and the agent gets a one-line message telling it to read them.
+A [Herdr](https://herdr.dev) mod for running manual tests with your coding agent: a test run in a pane. The agent writes the test cases to a JSON file and opens a pane beside itself; you go through one case at a time, mark it Pass, Fail or Skip, note what went wrong, and press Submit. The results land in the same file, and the agent gets a one-line message telling it to read them.
 
-![Checklist](preview.png)
+![Test Run](preview.png)
 
 - One case per page, with its purpose, preconditions and steps (what to do, what to expect).
 - An overview with the goal of the run, progress, and every case by group.
@@ -13,7 +13,7 @@ A [Herdr](https://herdr.dev) mod for walking through acceptance tests with your 
 
 Ask the agent running in Herdr:
 
-> Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/YihongGao/herdr-checklist
+> Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/YihongGao/herdr-test-run
 
 The mod runs one program, `hc send`, to notify the agent, and reads and writes only the case file the agent names. It makes no network requests.
 
@@ -22,22 +22,22 @@ The mod runs one program, `hc send`, to notify the agent, and reads and writes o
 Tell your agent how, for example in `CLAUDE.md` or `AGENTS.md`:
 
 ````markdown
-## Acceptance checklist (Herdr)
+## Test runs (Herdr)
 
-When I ask to walk through acceptance tests in Herdr:
+When I ask for a test run in Herdr:
 
-1. Write the cases to a JSON file (format: https://github.com/YihongGao/herdr-checklist#case-file).
+1. Write the cases to a JSON file (format: https://github.com/YihongGao/herdr-test-run#case-file).
    Use an absolute path on this machine.
-2. Open the checklist beside this terminal:
+2. Open the test run beside this terminal:
 
    ```sh
-   file="$PWD/.checklist/run.json"
+   file="$PWD/.test-run/run.json"
    pane=$(herdr-app ls | jq -r --arg t "$HC_TERMINAL_ID" '.. | objects | select(.terminal? == $t) | .pane' | head -1)
    herdr-app do pane.split "$(jq -nc --arg pane "$pane" --arg file "$file" --arg agent "$HC_TERMINAL_ID" \
-     '{direction:"right",pane:$pane,mod:"checklist",props:{file:$file,agent:$agent}}')"
+     '{direction:"right",pane:$pane,mod:"test-run",props:{file:$file,agent:$agent}}')"
    ```
 
-3. Wait. A line starting with `[checklist] Results` means I am done: read the file and act on
+3. Wait. A line starting with `[test-run] Results` means I am done: read the file and act on
    every `fail` and its `note`.
 4. To change cases while the pane is open, read the file again right before writing, and keep every
    `status` and `note` as you found them.
@@ -116,7 +116,7 @@ Pass and Skip move on to the next untested case. Fail stays and opens the note.
 Submit saves the file, then sends one line to the agent's terminal with `hc send`, for example:
 
 ```
-[checklist] Results submitted: /work/.checklist/run.json (passed 16/20, failed 2, skipped 1, pending 1). Failed: C10 "Shipping missing from the total"; C19 "Wrong date". Pending: C18.
+[test-run] Results submitted: /work/.test-run/run.json (passed 16/20, failed 2, skipped 1, pending 1). Failed: C10 "Shipping missing from the total"; C19 "Wrong date". Pending: C18.
 ```
 
 - The line is typed into the agent's prompt, even while the agent is working. Claude Code queues it until it can read it.
@@ -127,8 +127,8 @@ Submit saves the file, then sends one line to the agent's terminal with `hc send
 
 ```sh
 npm test          # unit tests for the case file logic
-npm run check     # herdr-app check mods/checklist
-scripts/sync.sh   # copy the mod into ~/.config/herdr-app/mods/checklist
+npm run check     # herdr-app check mods/test-run
+scripts/sync.sh   # copy the mod into ~/.config/herdr-app/mods/test-run
 ```
 
 Herdr does not reload a symlinked mod folder, so `scripts/sync.sh` copies it; the copy reloads on every sync. [RECIPE.md](RECIPE.md) describes the mod in full, for rebuilding it from scratch.

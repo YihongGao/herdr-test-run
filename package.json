@@ -1,9 +1,9 @@
 {
-  "name": "herdr-checklist",
+  "name": "herdr-test-run",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "check": "herdr-app check mods/checklist"
+    "check": "herdr-app check mods/test-run"
   }
 }

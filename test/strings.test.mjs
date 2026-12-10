@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LANGS, keysOf, resolveLang, tr } from "../mods/checklist/strings.js";
+import { LANGS, keysOf, resolveLang, tr } from "../mods/test-run/strings.js";
 
 test("every language has the same keys and placeholders", () => {
   const placeholders = (lang, key) => [...tr(lang, key).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
