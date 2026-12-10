@@ -3,7 +3,7 @@ import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, terminals, shared, setShared } from "herdr";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, groupCases, statusOf,
-  failedWithoutNote, submitMessage, nextPending,
+  failedWithoutNote, submitMessage, nextPending, openingPage,
 } from "./caseFile.js";
 import { EXAMPLE } from "./example.js";
 import { LANGS, LANG_LABELS, resolveLang, tr } from "./strings.js";
@@ -13,6 +13,7 @@ const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
 const BUSY = new Set(["working", "blocked"]);
 const LANG_KEY = "checklist.lang";
+const OVERVIEW = null;
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class Checklist extends View {
@@ -25,8 +26,9 @@ export default class Checklist extends View {
     this.problem = null;
     this.edits = new Map();
     this.undo = [];
-    this.selected = null;
-    this.collapsed = false;
+    this.page = OVERVIEW;
+    this.cursor = null;
+    this.opened = false;
     this.footer = null;
     this.queued = null;
     this.sending = false;
@@ -36,13 +38,14 @@ export default class Checklist extends View {
     this.noteFocused = false;
     this.rowIndex = new Map();
     this.handle = cx.focus_handle();
-    this.scroll = ScrollHandle.new();
+    this.tabScroll = ScrollHandle.new();
+    this.bodyScroll = ScrollHandle.new();
     this.notes = Object.fromEntries(LANGS.map((lang) => [lang, this.makeNote(lang)]));
 
     if (checking()) {
       this.doc = EXAMPLE;
       this.file = "/example.json";
-      this.select("C2");
+      this.open("C2");
       return;
     }
     if (!this.file) {
@@ -78,7 +81,7 @@ export default class Checklist extends View {
       this.setNoteValue(state.value());
       this.onNoteChange(cx);
     });
-    state.on("submit", (_e, cx) => { this.leaveNote(); this.advanceFrom(this.selected); cx.notify(); });
+    state.on("submit", (_e, cx) => { this.leaveNote(); this.advanceFrom(this.page); cx.notify(); });
     state.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
     state.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
     return state;
@@ -120,7 +123,7 @@ export default class Checklist extends View {
       if (parsed.ok) {
         this.doc = parsed.doc;
         this.problem = null;
-        this.keepSelectionValid();
+        this.keepPageValid();
       } else {
         this.problem = this.doc ? { key: "lastGood", vars: { error: parsed.error } } : { raw: parsed.error };
       }
@@ -132,37 +135,59 @@ export default class Checklist extends View {
     return this.doc ? applyEdits(this.doc, this.edits) : null;
   }
 
-  keepSelectionValid() {
-    const cases = this.view().cases;
-    if (cases.some((c) => c.id === this.selected)) return;
-    const next = cases.find((c) => statusOf(c) === "pending") ?? cases[0];
-    this.select(next?.id ?? null);
+  // Cases in the order the overview lists them: grouped, groups in order of first appearance.
+  ordered() {
+    return groupCases(this.view()).flatMap((g) => g.cases);
   }
 
-  select(id) {
-    this.selected = id;
-    this.collapsed = false;
-    const c = this.view()?.cases.find((x) => x.id === id);
-    this.setNoteValue(c?.note ?? "");
-    const index = this.rowIndex.get(id);
-    if (index !== undefined) this.scroll.scroll_to_item(index);
+  findCase(id) {
+    return this.view()?.cases.find((c) => c.id === id);
+  }
+
+  keepPageValid() {
+    const cases = this.ordered();
+    if (!this.opened) {
+      this.opened = true;
+      this.open(openingPage(cases));
+    } else if (this.page !== OVERVIEW && !cases.some((c) => c.id === this.page)) {
+      this.open(OVERVIEW);
+    }
+    if (!cases.some((c) => c.id === this.cursor)) this.cursor = cases[0]?.id ?? null;
+  }
+
+  open(id) {
+    this.page = id;
+    if (id !== OVERVIEW) {
+      this.cursor = id;
+      this.setNoteValue(this.findCase(id)?.note ?? "");
+    }
+    const tabIndex = id === OVERVIEW ? 0 : 1 + this.ordered().findIndex((c) => c.id === id);
+    this.tabScroll.scroll_to_item(tabIndex);
+    this.bodyScroll.scroll_to_item(0);
+  }
+
+  // Overview first, then every case: the order of the tab strip and of ←/→.
+  step(delta) {
+    const pages = [OVERVIEW, ...this.ordered().map((c) => c.id)];
+    const i = pages.indexOf(this.page);
+    this.open(pages[Math.min(pages.length - 1, Math.max(0, i + delta))]);
+  }
+
+  moveCursor(delta) {
+    const ids = this.ordered().map((c) => c.id);
+    const i = ids.indexOf(this.cursor);
+    this.cursor = ids[Math.min(ids.length - 1, Math.max(0, i + delta))] ?? null;
+    const row = this.rowIndex.get(this.cursor);
+    if (row !== undefined) this.bodyScroll.scroll_to_item(row);
   }
 
   advanceFrom(id) {
-    const next = nextPending(this.view().cases, id);
-    if (next) this.select(next.id);
+    this.open(nextPending(this.ordered(), id)?.id ?? OVERVIEW);
   }
 
   leaveNote() {
     this.note.blur();
     this.handle.focus();
-  }
-
-  move(delta) {
-    const cases = this.view().cases;
-    const i = cases.findIndex((c) => c.id === this.selected);
-    const next = cases[Math.min(cases.length - 1, Math.max(0, i + delta))];
-    if (next) this.select(next.id);
   }
 
   edit(id, change, cx) {
@@ -173,7 +198,7 @@ export default class Checklist extends View {
   }
 
   mark(status, cx) {
-    const c = this.view().cases.find((x) => x.id === this.selected);
+    const c = this.findCase(this.page);
     if (!c) return null;
     const previous = statusOf(c);
     const next = previous === status ? "pending" : status;
@@ -189,12 +214,12 @@ export default class Checklist extends View {
     const last = this.undo.pop();
     if (!last) return;
     this.edit(last.id, { status: last.status }, cx);
-    this.select(last.id);
+    this.open(last.id);
   }
 
   onNoteChange(cx) {
-    if (!this.selected) return;
-    const id = this.selected;
+    if (this.page === OVERVIEW) return;
+    const id = this.page;
     const seq = ++this.noteSeq;
     this.edits.set(id, { ...(this.edits.get(id) ?? {}), note: this.note.value() });
     cx.timer.after(NOTE_SAVE_DELAY_MS, (cx) => { if (seq === this.noteSeq) this.save(cx); });
@@ -238,7 +263,7 @@ export default class Checklist extends View {
     const missing = failedWithoutNote(view);
     if (missing.length) {
       this.footer = { error: true, key: "missingNotes", vars: { ids: missing.map((c) => c.id).join(", ") } };
-      this.select(missing[0].id);
+      this.open(missing[0].id);
       this.note.focus();
       cx.notify();
       return;
@@ -298,14 +323,20 @@ export default class Checklist extends View {
       return;
     }
     if (!this.doc) return;
-    const k = e.keystroke;
-    if (k === "shift-enter") this.submit(cx);
-    else if (k === "j" || k === "down") this.move(1);
-    else if (k === "k" || k === "up") this.move(-1);
-    else if (k === "enter") this.collapsed = !this.collapsed;
-    else if (KEY_TO_STATUS[k]) this.mark(KEY_TO_STATUS[k], cx);
-    else if (k === "u") this.undoLast(cx);
-    else if (k === "n") this.note.focus();
+    const key = e.keystroke;
+    const onOverview = this.page === OVERVIEW;
+    if (key === "shift-enter") this.submit(cx);
+    else if (key === "left") this.step(-1);
+    else if (key === "right") this.step(1);
+    else if (key === "g") this.open(OVERVIEW);
+    else if (key === "u") this.undoLast(cx);
+    else if (onOverview && (key === "j" || key === "down")) this.moveCursor(1);
+    else if (onOverview && (key === "k" || key === "up")) this.moveCursor(-1);
+    else if (onOverview && key === "enter" && this.cursor) this.open(this.cursor);
+    else if (!onOverview && (key === "j" || key === "down")) this.step(1);
+    else if (!onOverview && (key === "k" || key === "up")) this.step(-1);
+    else if (!onOverview && KEY_TO_STATUS[key]) this.mark(KEY_TO_STATUS[key], cx);
+    else if (!onOverview && key === "n") this.note.focus();
     else return;
     cx.stop_propagation();
     cx.notify();
@@ -315,14 +346,18 @@ export default class Checklist extends View {
     this.flushQueue(cx);
     const t = theme();
     const view = this.view();
-    const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))      .size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13);
+    const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
+      .size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13);
     if (!view) return root.p(16).child(this.banner(t, this.problem ? this.message(this.problem) : this.t("loading")));
     const s = summarize(view);
+    const ordered = this.ordered();
+    const current = this.page === OVERVIEW ? null : ordered.find((c) => c.id === this.page);
     return root
-      .child(this.header(t, view, s))
-      .when(Boolean(this.problem), (el) => el.child(div().px(14).pb(8).child(this.banner(t, this.message(this.problem)))))
-      .child(this.list(t, view))
-      .child(this.footerBar(t, s, cx));
+      .child(this.header(t, view))
+      .child(this.tabStrip(t, ordered))
+      .when(Boolean(this.problem), (el) => el.child(div().px(14).pt(8).child(this.banner(t, this.message(this.problem)))))
+      .child(current ? this.casePage(t, current, ordered) : this.overview(t, view, s))
+      .child(this.footerBar(t, s, Boolean(current)));
   }
 
   message(m) {
@@ -352,6 +387,44 @@ export default class Checklist extends View {
         .child(LANG_LABELS[lang])));
   }
 
+  // The chip sits on the second line so a narrow pane still shows the title.
+  header(t, view) {
+    const env = typeof view.env === "string" ? view.env : "";
+    return v_flex().px(14).pt(12).pb(8).gap(4)
+      .child(h_flex().gap(10).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().truncate().child(view.title))
+        .child(this.langSwitch(t)))
+      .child(h_flex().gap(10).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).text_size(12).text_color(t.muted).truncate().child(env))
+        .child(this.focusChip(t)));
+  }
+
+  markColor(t, status) {
+    return { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.foreground }[status];
+  }
+
+  tab(t, id, label, color, tinted) {
+    const on = this.page === id;
+    return div().id(`tab-${id ?? "overview"}`).flex_none().h(26).px(9).flex().items_center().rounded(6).text_size(12)
+      .border_color(on ? t.accent : tinted ? color + "80" : t.border).when(on, (el) => el.border_2().font_semibold()).when(!on, (el) => el.border_1())
+      .bg(tinted ? color + "1a" : t.background).text_color(color)
+      .cursor_pointer().hover((s) => s.opacity(0.85))
+      .on_click((_e, cx) => { this.open(id); this.handle.focus(); cx.notify(); })
+      .child(label);
+  }
+
+  tabStrip(t, ordered) {
+    const tabs = [this.tab(t, OVERVIEW, this.t("overview"), t.accent, true)];
+    for (const c of ordered) {
+      const status = statusOf(c);
+      const label = status === "pending" ? c.id : `${MARKS[status]} ${c.id}`;
+      tabs.push(this.tab(t, c.id, label, this.markColor(t, status), status !== "pending"));
+    }
+    return h_flex().id("qa-tabs").flex_none().px(14).pt(2).pb(10).gap(6).items_center()
+      .border_b_1().border_color(t.border).overflow_x_scrollbar().track_scroll(this.tabScroll)
+      .children(tabs);
+  }
+
   progressBar(t, s) {
     const segments = [[s.pass, t.ansi2], [s.fail, t.ansi1], [s.skip, t.muted], [s.pending, t.border]]
       .filter(([n]) => n > 0)
@@ -359,47 +432,44 @@ export default class Checklist extends View {
     return h_flex().h(4).w_full().gap(2).rounded(2).overflow_hidden().children(segments);
   }
 
-  header(t, view, s) {
-    return v_flex().px(14).pt(12).pb(10).gap(6).border_b_1().border_color(t.border)
-      .child(h_flex().gap(10).items_center().min_w(0)
-        .child(div().flex_1().min_w(0).text_size(15).font_semibold().truncate().child(view.title))
-        .child(this.focusChip(t))
-        .child(this.langSwitch(t)))
-      .when(typeof view.env === "string" && view.env !== "", (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(view.env)))
+  block(t, label, labelColor, body, style) {
+    return style(v_flex().gap(4).px(10).py(8).rounded(6))
+      .child(div().text_size(11.5).font_semibold().text_color(labelColor).child(label))
+      .child(body);
+  }
+
+  overview(t, view, s) {
+    const rows = [];
+    this.rowIndex = new Map();
+    if (typeof view.context === "string" && view.context.trim()) {
+      rows.push(this.block(t, this.t("aboutRun"), t.accent, TextView.markdown("run-context", view.context).text_size(12.5),
+        (el) => el.bg(t.accent + "14")));
+    }
+    rows.push(v_flex().gap(6).pt(4)
       .child(this.progressBar(t, s))
       .child(h_flex().gap(6).text_size(12)
         .child(div().text_color(t.muted).child(this.t("tested", { done: s.total - s.pending, total: s.total })))
-        .when(s.fail > 0, (el) => el.child(div().text_color(t.ansi1).font_medium().child(this.t("failedCount", { n: s.fail })))));
-  }
-
-  list(t, view) {
-    const rows = [];
-    this.rowIndex = new Map();
+        .when(s.fail > 0, (el) => el.child(div().text_color(t.ansi1).font_medium().child(this.t("failedCount", { n: s.fail }))))));
     for (const g of groupCases(view)) {
-      if (g.name) rows.push(div().id(`group-${rows.length}`).pt(10).pb(4).text_size(12).font_semibold().text_color(t.muted).child(g.name));
+      if (g.name) rows.push(div().id(`group-${rows.length}`).pt(6).text_size(12).font_semibold().text_color(t.muted).child(g.name));
       for (const c of g.cases) {
         this.rowIndex.set(c.id, rows.length);
-        rows.push(c.id === this.selected && !this.collapsed ? this.openCase(t, c) : this.caseRow(t, c, c.id === this.selected));
+        rows.push(this.caseRow(t, c, c.id === this.cursor));
       }
     }
-    return v_flex().id("qa-list").flex_1().min_h(0).px(12).pb(8).gap(6).overflow_y_scrollbar().track_scroll(this.scroll).children(rows);
-  }
-
-  markColor(t, status) {
-    return { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.foreground }[status];
+    return v_flex().id("qa-body").flex_1().min_h(0).px(12).py(10).gap(6).overflow_y_scrollbar().track_scroll(this.bodyScroll).children(rows);
   }
 
   selectionBorder(t) {
     return this.handle.is_focused() || this.noteFocused ? t.accent : t.input;
   }
 
-  titleLine(t, c, wrap) {
+  titleLine(t, c) {
     const status = statusOf(c);
-    const title = div().flex_1().min_w(0).text_color(status === "pending" || wrap ? t.foreground : t.muted).child(c.title);
     return h_flex().gap(8).items_start().min_w(0)
       .child(div().w(14).flex_none().font_semibold().text_color(this.markColor(t, status)).child(MARKS[status]))
       .child(div().flex_none().text_color(t.muted).child(c.id))
-      .child(wrap ? title : title.truncate());
+      .child(div().flex_1().min_w(0).truncate().text_color(status === "pending" ? t.foreground : t.muted).child(c.title));
   }
 
   failNote(t, c) {
@@ -409,11 +479,11 @@ export default class Checklist extends View {
       : div().pl(22).text_size(12).text_color(t.ansi1).child(this.t("needsNote"));
   }
 
-  caseRow(t, c, selected) {
-    return v_flex().id(`case-${c.id}`).gap(2).px(10).py(6).rounded(6).border_1().border_color(selected ? this.selectionBorder(t) : t.border)
+  caseRow(t, c, highlighted) {
+    return v_flex().id(`case-${c.id}`).gap(2).px(10).py(6).rounded(6).border_1().border_color(highlighted ? this.selectionBorder(t) : t.border)
       .cursor_pointer().hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { this.select(c.id); this.handle.focus(); cx.notify(); })
-      .child(this.titleLine(t, c, false))
+      .on_click((_e, cx) => { this.open(c.id); this.handle.focus(); cx.notify(); })
+      .child(this.titleLine(t, c))
       .when(statusOf(c) === "fail", (el) => el.child(this.failNote(t, c)));
   }
 
@@ -441,23 +511,30 @@ export default class Checklist extends View {
       .when(on, (el) => el.font_semibold()).when(!on, (el) => el.font_medium())
       .text_color(on ? t.background : color).cursor_pointer().hover((s) => s.opacity(0.85))
       .on_click((_e, cx) => {
-        this.select(c.id);
         if (this.mark(value, cx) !== "fail") this.handle.focus();
       })
       .child(svg(`mods/checklist/icons/${value}.svg`).size(14).flex_none().text_color(on ? t.background : color))
       .child(this.t(value));
   }
 
-  openCase(t, c) {
+  casePage(t, c, ordered) {
     const status = statusOf(c);
     const noteMissing = status === "fail" && !(c.note ?? "").trim();
-    return v_flex().id(`case-${c.id}`).p(10).gap(10).rounded(6).border_1().border_color(this.selectionBorder(t)).bg(t.surface)
-      .child(div().id(`case-title-${c.id}`).cursor_pointer().on_click((_e, cx) => { this.collapsed = true; cx.notify(); }).child(this.titleLine(t, c, true)))
-      .when(typeof c.preconditions === "string" && c.preconditions !== "", (el) => el.child(
-        v_flex().gap(2).child(div().text_size(12).text_color(t.muted).child(this.t("beforeYouStart")))
-          .child(TextView.markdown(`pre-${c.id}`, c.preconditions).text_size(12.5))))
+    const where = [c.group, this.t("position", { n: ordered.indexOf(c) + 1, total: ordered.length })].filter(Boolean).join(" · ");
+    const text = (v) => typeof v === "string" && v.trim() !== "";
+    return v_flex().id("qa-body").flex_1().min_h(0).px(14).py(12).gap(12).overflow_y_scrollbar().track_scroll(this.bodyScroll)
+      .child(v_flex().gap(2)
+        .child(div().text_size(12).text_color(t.muted).child(where))
+        .child(h_flex().gap(8).items_start().min_w(0)
+          .child(div().flex_none().text_size(16).font_semibold().text_color(this.markColor(t, status)).child(MARKS[status]))
+          .child(div().flex_none().text_size(16).font_semibold().text_color(t.muted).child(c.id))
+          .child(div().flex_1().min_w(0).text_size(16).font_semibold().child(c.title))))
+      .when(text(c.purpose), (el) => el.child(this.block(t, this.t("purpose"), t.accent,
+        TextView.markdown(`purpose-${c.id}`, c.purpose ?? "").text_size(12.5), (b) => b.border_1().border_color(t.accent + "60"))))
+      .when(text(c.preconditions), (el) => el.child(this.block(t, this.t("beforeYouStart"), t.muted,
+        TextView.markdown(`pre-${c.id}`, c.preconditions ?? "").text_size(12.5), (b) => b.bg(t.raised))))
       .when(c.steps.length > 0, (el) => el.child(this.stepList(t, c)))
-      .child(h_flex().gap(8)
+      .child(h_flex().gap(8).flex_wrap()
         .child(this.markButton(t, c, "pass"))
         .child(this.markButton(t, c, "fail"))
         .child(this.markButton(t, c, "skip")))
@@ -478,17 +555,27 @@ export default class Checklist extends View {
         .on_click((_e, cx) => this.cancelQueue(cx)).child(this.t("cancel"))));
   }
 
-  footerBar(t, s) {
+  navButton(t, id, label, delta) {
+    return h_flex().id(id).flex_none().h(30).px(10).items_center().rounded(6).text_size(12).border_1().border_color(t.input)
+      .cursor_pointer().hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { this.step(delta); this.handle.focus(); cx.notify(); })
+      .child(label);
+  }
+
+  footerBar(t, s, onCase) {
     const ready = s.pending === 0;
     const submit = h_flex().id("qa-submit").flex_none().h(30).px(14).items_center().rounded(6).text_size(12.5).font_semibold()
       .bg(ready ? t.solid : t.raised).text_color(ready ? t.solid_foreground : t.foreground).border_1().border_color(ready ? t.solid : t.input)
       .cursor_pointer().hover((st) => st.opacity(0.88))
       .on_click((_e, cx) => this.submit(cx)).child(this.t("submit"));
-    const hint = this.t(ready ? "allMarked" : "hints");
-    return h_flex().px(14).py(10).gap(12).items_center().border_t_1().border_color(t.border)
-      .child(submit)
+    const hint = this.t(ready ? "allMarked" : onCase ? "caseHints" : "indexHints");
+    return h_flex().px(14).py(10).gap(8).items_center().border_t_1().border_color(t.border)
+      .when(onCase, (el) => el
+        .child(this.navButton(t, "qa-previous", `← ${this.t("previous")}`, -1))
+        .child(this.navButton(t, "qa-next", `${this.t("next")} →`, 1)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .when(Boolean(this.footer), (el) => el.child(this.footerMessage(t)))
-        .child(div().text_size(11.5).text_color(ready ? t.foreground : t.muted).truncate().child(hint)));
+        .child(div().text_size(11.5).text_color(ready ? t.foreground : t.muted).truncate().child(hint)))
+      .child(submit);
   }
 }

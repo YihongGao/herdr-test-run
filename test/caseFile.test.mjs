@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parseCaseFile, summarize, groupCases, applyEdits, serialize,
-  failedWithoutNote, submitMessage, saveEdits, nextPending,
+  failedWithoutNote, submitMessage, saveEdits, nextPending, openingPage,
 } from "../mods/checklist/caseFile.js";
 
 const base = () => ({
@@ -18,6 +18,8 @@ const base = () => ({
 
 test("parse accepts a valid file and rejects bad ones with a reason", () => {
   assert.equal(parseCaseFile(JSON.stringify(base())).ok, true);
+  const withText = { ...base(), context: "Goal", cases: [{ id: "A", title: "x", purpose: "why", steps: [] }] };
+  assert.equal(parseCaseFile(JSON.stringify(withText)).ok, true);
   const bad = [
     ["{", /Not valid JSON/],
     [JSON.stringify({ ...base(), version: 2 }), /Unsupported version/],
@@ -25,6 +27,8 @@ test("parse accepts a valid file and rejects bad ones with a reason", () => {
     [JSON.stringify({ ...base(), cases: [{ id: "A", title: "x", steps: [] }, { id: "A", title: "y", steps: [] }] }), /Duplicate case id "A"/],
     [JSON.stringify({ ...base(), cases: [{ id: "A", title: "x", steps: [{ action: "a" }] }] }), /steps\[0\]/],
     [JSON.stringify({ ...base(), cases: [{ id: "A", title: "x", steps: [], status: "done" }] }), /status must be one of/],
+    [JSON.stringify({ ...base(), context: ["goal"] }), /"context" must be a string/],
+    [JSON.stringify({ ...base(), cases: [{ id: "A", title: "x", steps: [], purpose: 1 }] }), /purpose must be a string/],
   ];
   for (const [text, re] of bad) {
     const r = parseCaseFile(text);
@@ -62,6 +66,13 @@ test("nextPending looks after the current case and wraps around", () => {
   assert.equal(nextPending(cases, "C2")?.id, "C3");
   assert.equal(nextPending(cases, "C3")?.id, "C1");
   assert.equal(nextPending(cases.map((c) => ({ ...c, status: "pass" })), "C0"), undefined);
+});
+
+test("a pane opens on the overview until something is marked, then on the first untested case", () => {
+  const cases = (...statuses) => statuses.map((status, i) => ({ id: `C${i}`, status }));
+  assert.equal(openingPage(cases("pending", "pending")), null);
+  assert.equal(openingPage(cases("pass", "pending", "pending")), "C1");
+  assert.equal(openingPage(cases("pass", "fail")), null);
 });
 
 test("groups keep first-appearance order", () => {

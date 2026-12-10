@@ -2,6 +2,7 @@ export const EXAMPLE = {
   version: 1,
   title: "Checkout flow acceptance",
   env: "Local · http://localhost:3000",
+  context: "Goal: a signed-in shopper can pay for an order end to end.\n\n- Test cards are in the team vault\n- Known issue: discount codes are not live yet, skip C3 if it fails to load",
   agent: null,
   submittedAt: null,
   cases: [
@@ -9,6 +10,7 @@ export const EXAMPLE = {
       id: "C1",
       group: "Main flow",
       title: "Pay with a saved card",
+      purpose: "Returning shoppers can pay without typing their card again",
       preconditions: "Signed in as a user with one saved card",
       steps: [
         { action: "Add any item and open **Checkout**", expected: "The saved card is selected" },
@@ -21,6 +23,7 @@ export const EXAMPLE = {
       id: "C2",
       group: "Main flow",
       title: "Change the delivery address",
+      purpose: "The order total follows the address, because shipping depends on it",
       steps: [{ action: "Edit the address on the summary", expected: "The new address is shown and the total updates" }],
       status: "fail",
       note: "Total did not update until reload",

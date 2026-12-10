@@ -16,6 +16,7 @@ function validate(doc) {
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) return "The file must hold a JSON object.";
   if (doc.version !== SUPPORTED_VERSION) return `Unsupported version ${JSON.stringify(doc.version)}; this mod reads version ${SUPPORTED_VERSION}.`;
   if (typeof doc.title !== "string" || !doc.title) return "\"title\" must be a non-empty string.";
+  if (doc.context !== undefined && doc.context !== null && typeof doc.context !== "string") return "\"context\" must be a string.";
   if (!Array.isArray(doc.cases)) return "\"cases\" must be an array.";
   const seen = new Set();
   for (const [i, c] of doc.cases.entries()) {
@@ -25,6 +26,7 @@ function validate(doc) {
     if (seen.has(c.id)) return `Duplicate case id "${c.id}".`;
     seen.add(c.id);
     if (typeof c.title !== "string" || !c.title) return `${where}.title must be a non-empty string.`;
+    if (c.purpose !== undefined && c.purpose !== null && typeof c.purpose !== "string") return `${where}.purpose must be a string.`;
     if (!Array.isArray(c.steps)) return `${where}.steps must be an array.`;
     for (const [j, s] of c.steps.entries()) {
       if (!s || typeof s.action !== "string" || typeof s.expected !== "string") {
@@ -54,6 +56,12 @@ export function nextPending(cases, fromId) {
     if (c.id !== fromId && statusOf(c) === "pending") return c;
   }
   return undefined;
+}
+
+// The page a pane opens on: the index until something is marked, then the first untested case.
+export function openingPage(cases) {
+  if (cases.every((c) => statusOf(c) === "pending")) return null;
+  return cases.find((c) => statusOf(c) === "pending")?.id ?? null;
 }
 
 export function groupCases(doc) {
