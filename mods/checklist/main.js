@@ -372,14 +372,20 @@ export default class Checklist extends View {
       .when(statusOf(c) === "fail", (el) => el.child(this.failNote(t, c)));
   }
 
+  stepPart(t, id, label, labelColor, text) {
+    return h_flex().gap(8).items_start().min_w(0)
+      .child(div().w(46).flex_none().pt(1).text_size(10.5).font_semibold().text_color(labelColor).child(label))
+      .child(div().flex_1().min_w(0).child(TextView.markdown(id, text).text_size(12.5)));
+  }
+
   stepList(t, c) {
-    return v_flex().gap(6).children(c.steps.map((s, i) => h_flex().id(`step-${c.id}-${i}`).gap(6).items_start()
-      .child(div().w(16).flex_none().text_size(12.5).text_color(t.muted).child(`${i + 1}.`))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(TextView.markdown(`step-${c.id}-${i}-action`, s.action).text_size(12.5))
-        .child(h_flex().gap(4).items_start().text_size(12.5).text_color(t.muted)
-          .child(div().flex_none().child("→"))
-          .child(div().flex_1().min_w(0).child(TextView.markdown(`step-${c.id}-${i}-expected`, s.expected).text_size(12.5)))))));
+    return v_flex().gap(8).children(c.steps.map((s, i) => h_flex().id(`step-${c.id}-${i}`).gap(8).items_start()
+      .child(div().w(18).h(18).flex_none().rounded(9).bg(t.raised).text_size(11).font_semibold().text_color(t.muted)
+        .flex().items_center().justify_center().child(String(i + 1)))
+      .child(v_flex().flex_1().min_w(0).gap(4)
+        .child(this.stepPart(t, `step-${c.id}-${i}-action`, "DO", t.muted, s.action))
+        .child(div().px(6).py(4).rounded(4).bg(t.accent + "14")
+          .child(this.stepPart(t, `step-${c.id}-${i}-expected`, "EXPECT", t.accent, s.expected))))));
   }
 
   markButton(t, c, label, value) {
