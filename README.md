@@ -2,7 +2,7 @@
 
 A [Herdr](https://herdr.dev) mod for running manual tests with your coding agent: a test run in a pane. The agent writes the test cases to a JSON file and opens a pane beside itself; you go through one case at a time, mark it Pass, Fail or Skip, note what went wrong, and press Submit. The results land in the same file, and the agent gets a one-line message telling it to read them.
 
-![Test Run](preview.png)
+![Test Run: the agent opens a test run, you mark the cases, the agent fixes what failed](demo.gif)
 
 - One case per page, with its purpose, preconditions and steps (what to do, what to expect).
 - An overview with the goal of the run, progress, and every case by group.
