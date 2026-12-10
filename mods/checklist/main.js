@@ -13,6 +13,7 @@ const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
 const LANG_KEY = "checklist.lang";
 const OVERVIEW = null;
+const DRAFT_HINT_DELAY_MS = 3000;
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class Checklist extends View {
@@ -30,6 +31,7 @@ export default class Checklist extends View {
     this.opened = false;
     this.footer = null;
     this.submitting = false;
+    this.notifying = false;
     this.saving = false;
     this.saveAgain = false;
     this.noteSeq = 0;
@@ -283,20 +285,31 @@ export default class Checklist extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       const saved = await this.save(cx, new Date().toISOString());
+      this.submitting = false;
       if (saved?.ok) {
         const agent = this.agent();
-        const message = submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit });
         if (!agent) this.footer = { key: "noAgent" };
-        else await this.send(agent, message, cx);
+        else if (this.notifying) this.footer = { key: "savedWhileWaiting", vars: { agent } };
+        else this.notify(agent, submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit }), cx);
       }
-      this.submitting = false;
       cx.notify();
     });
   }
 
-  async send(agent, message, cx) {
+  notify(agent, message, cx) {
+    this.notifying = true;
     this.footer = { key: "sending", vars: { agent } };
-    cx.notify();
+    cx.timer.after(DRAFT_HINT_DELAY_MS, (cx) => {
+      if (this.notifying && this.footer?.key === "sending") { this.footer = { key: "waitingForDraft", vars: { agent } }; cx.notify(); }
+    });
+    cx.spawn(async (cx) => {
+      await this.send(agent, message);
+      this.notifying = false;
+      cx.notify();
+    });
+  }
+
+  async send(agent, message) {
     const r = await hc(["send", agent, "--json", message]);
     if (r.code === 0) { this.footer = { ok: true, key: "sent", vars: { agent } }; return; }
     let detail = (r.stderr || r.stdout).trim();
