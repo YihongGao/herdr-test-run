@@ -15,6 +15,8 @@ Ask the agent running in Herdr:
 
 > Read ~/.config/herdr-app/AGENTS.md, then add this mod: https://github.com/YihongGao/herdr-test-run
 
+It needs Herdr 0.1.16 or later, and is tested on 0.1.21.
+
 The mod runs one program, `hc send`, to notify the agent, and reads and writes only the case file the agent names. It makes no network requests.
 
 ## Using it with an agent
@@ -27,11 +29,11 @@ Tell your agent how, for example in `CLAUDE.md` or `AGENTS.md`:
 When I ask for a test run in Herdr:
 
 1. Write the cases to a JSON file (format: https://github.com/YihongGao/herdr-test-run#case-file).
-   Use an absolute path on this machine.
+   Use an absolute path on this machine, with no symlinks in it.
 2. Open the test run beside this terminal:
 
    ```sh
-   file="$PWD/.test-run/run.json"
+   file="$(pwd -P)/.test-run/run.json"
    pane=$(herdr-app ls | jq -r --arg t "$HC_TERMINAL_ID" '.. | objects | select(.terminal? == $t) | .pane' | head -1)
    herdr-app do pane.split "$(jq -nc --arg pane "$pane" --arg file "$file" --arg agent "$HC_TERMINAL_ID" \
      '{direction:"right",pane:$pane,mod:"test-run",props:{file:$file,agent:$agent}}')"
@@ -47,7 +49,7 @@ The commands above need `jq`. The pane's props:
 
 | Prop | |
 | --- | --- |
-| `file` | Absolute path to the case file. Required. |
+| `file` | Absolute path to the case file, with no symlinks in it. Required. On macOS, through a symlink the pane opens but misses the agent's later edits; `/tmp` is one, so use `/private/tmp`. |
 | `agent` | The terminal to notify, such as `$HC_TERMINAL_ID`. Falls back to the file's `agent`. Without either, Submit only saves. |
 | `lang` | `"en"` or `"zh-TW"`, used until you pick a language in the pane. |
 
