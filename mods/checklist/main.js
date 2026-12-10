@@ -1,4 +1,4 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, terminals } from "herdr";
 import {
@@ -391,7 +391,7 @@ export default class Checklist extends View {
   markButton(t, c, label, value) {
     const on = statusOf(c) === value;
     const color = this.markColor(t, value);
-    return h_flex().id(`${value}-${c.id}`).h(28).px(14).items_center().rounded(6).border_1()
+    return h_flex().id(`${value}-${c.id}`).h(28).pl(10).pr(14).gap(6).items_center().rounded(6).border_1()
       .border_color(on ? color : color + "80").bg(on ? color : color + "14").text_size(12)
       .when(on, (el) => el.font_semibold()).when(!on, (el) => el.font_medium())
       .text_color(on ? t.background : color).cursor_pointer().hover((s) => s.opacity(0.85))
@@ -399,7 +399,8 @@ export default class Checklist extends View {
         this.select(c.id);
         if (this.mark(value, cx) !== "fail") this.handle.focus();
       })
-      .child(on ? `${MARKS[value]} ${label}` : label);
+      .child(svg(`mods/checklist/icons/${value}.svg`).size(14).flex_none().text_color(on ? t.background : color))
+      .child(label);
   }
 
   openCase(t, c) {
