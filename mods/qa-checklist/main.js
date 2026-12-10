@@ -1,6 +1,6 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand } from "herdr";
+import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, terminals } from "herdr";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, progressLine, groupCases, statusOf,
   failedWithoutNote, submitMessage,
@@ -199,12 +199,14 @@ export default class QaChecklist extends View {
   }
 
   async notify(agent, message) {
-    const r = await hc(["send", agent, "--if", "idle", "--json", message]);
+    const status = terminals().find((t) => t.address === agent)?.status;
+    if (status === "working" || status === "blocked") {
+      return { error: true, text: `${agent} is ${status}. Results are saved; submit again when it is ready.` };
+    }
+    const r = await hc(["send", agent, "--json", message]);
     if (r.code === 0) return { text: `Sent to ${agent}` };
-    let kind = null;
     let detail = (r.stderr || r.stdout).trim();
-    try { const e = JSON.parse(r.stdout || r.stderr).error; kind = e?.kind; detail = e?.message ?? detail; } catch {}
-    if (kind === "status_mismatch") return { error: true, text: `${agent} is busy. Results are saved; submit again when it is idle.` };
+    try { detail = JSON.parse(r.stdout || r.stderr).error?.message ?? detail; } catch {}
     return { error: true, text: `Results are saved, but ${agent} was not notified (${detail}). Ask your agent to read the file.` };
   }
 
