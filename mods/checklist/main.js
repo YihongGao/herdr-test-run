@@ -420,9 +420,9 @@ export default class Checklist extends View {
       const label = status === "pending" ? c.id : `${MARKS[status]} ${c.id}`;
       tabs.push(this.tab(t, c.id, label, this.markColor(t, status), status !== "pending"));
     }
-    return h_flex().id("qa-tabs").flex_none().px(14).pt(2).pb(10).gap(6).items_center()
-      .border_b_1().border_color(t.border).overflow_x_scrollbar().track_scroll(this.tabScroll)
-      .children(tabs);
+    return div().flex_none().h(44).px(14).pb(8).border_b_1().border_color(t.border)
+      .child(h_flex().id("qa-tabs").size_full().gap(6).items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
+        .children(tabs));
   }
 
   progressBar(t, s) {
