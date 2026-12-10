@@ -29,6 +29,7 @@ export default class Checklist extends View {
     this.cursor = null;
     this.opened = false;
     this.footer = null;
+    this.submitting = false;
     this.saving = false;
     this.saveAgain = false;
     this.noteSeq = 0;
@@ -275,16 +276,20 @@ export default class Checklist extends View {
       cx.notify();
       return;
     }
+    if (this.submitting) return;
+    this.submitting = true;
     const previousSubmit = view.submittedAt;
     this.footer = { key: "saving" };
     cx.notify();
     cx.spawn(async (cx) => {
       const saved = await this.save(cx, new Date().toISOString());
-      if (!saved?.ok) return;
-      const agent = this.agent();
-      const message = submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit });
-      if (!agent) this.footer = { key: "noAgent" };
-      else await this.send(agent, message, cx);
+      if (saved?.ok) {
+        const agent = this.agent();
+        const message = submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit });
+        if (!agent) this.footer = { key: "noAgent" };
+        else await this.send(agent, message, cx);
+      }
+      this.submitting = false;
       cx.notify();
     });
   }
@@ -552,10 +557,12 @@ export default class Checklist extends View {
 
   footerBar(t, s, onCase) {
     const ready = s.pending === 0;
-    const submit = h_flex().id("qa-submit").flex_none().h(30).px(14).items_center().rounded(6).text_size(12.5).font_semibold()
-      .bg(ready ? t.solid : t.raised).text_color(ready ? t.solid_foreground : t.foreground).border_1().border_color(ready ? t.solid : t.input)
-      .cursor_pointer().hover((st) => st.opacity(0.88))
-      .on_click((_e, cx) => this.submit(cx)).child(this.t("submit"));
+    const base = h_flex().id("qa-submit").flex_none().h(30).px(14).items_center().rounded(6).text_size(12.5).font_semibold().border_1();
+    const submit = this.submitting
+      ? base.bg(t.raised).text_color(t.muted).border_color(t.border).child(this.t("submitting"))
+      : base.bg(ready ? t.solid : t.raised).text_color(ready ? t.solid_foreground : t.foreground).border_color(ready ? t.solid : t.input)
+        .cursor_pointer().hover((st) => st.opacity(0.88))
+        .on_click((_e, cx) => this.submit(cx)).child(this.t("submit"));
     const hint = this.t(ready ? "allMarked" : onCase ? "caseHints" : "indexHints");
     return v_flex().px(14).pt(10).pb(8).gap(6).border_t_1().border_color(t.border)
       .child(h_flex().gap(8).items_center()
