@@ -11,7 +11,7 @@ const MARKS = { pass: "✓", fail: "✗", skip: "–", pending: "○" };
 const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
 const BUSY = new Set(["working", "blocked"]);
-const HINTS = "j/k move · Enter open · p/f/s mark (again to clear) · u undo · n note · Shift+Enter submit";
+const HINTS = "Shift+Enter submit · p/f/s mark (again to clear) · j/k move · Enter open · n note · u undo";
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class QaChecklist extends View {
