@@ -1,6 +1,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
-import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, shared, setShared } from "herdr";
+import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, shared, setShared, window as appWindow } from "herdr";
+import { normalizePath, folderOf, touches } from "./paths.js";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, groupCases, statusOf,
   failedWithoutNote, submitMessage, nextPending, openingPage, afterMark,
@@ -20,7 +21,9 @@ const io = { read: (path) => readTextFile(path), write: (path, text, expected) =
 export default class TestRun extends View {
   init(_props, cx) {
     const p = props() ?? {};
-    this.file = typeof p.file === "string" ? p.file : null;
+    // Null during herdr-app check, where paths are then left as given.
+    this.platform = appWindow()?.platform ?? null;
+    this.file = typeof p.file === "string" ? normalizePath(p.file, this.platform) : null;
     this.agentProp = typeof p.agent === "string" ? p.agent : null;
     this.langProp = p.lang;
     this.doc = null;
@@ -99,19 +102,14 @@ export default class TestRun extends View {
     this.watcher?.cancel();
   }
 
-  folderOf(path) {
-    const i = path.lastIndexOf("/");
-    return i > 0 ? path.slice(0, i) : "/";
-  }
-
   watch(cx) {
-    const dir = this.folderOf(this.file);
+    const dir = folderOf(this.file);
     cx.spawn(async (cx) => {
       for (;;) {
         this.watcher = watchFolder(dir);
         let changed;
         try { changed = await this.watcher; } catch (e) { this.problem = { key: "cannotWatch", vars: { dir, error: String(e) } }; cx.notify(); return; }
-        if (changed.some((p) => p === this.file || p === dir)) await this.reload(cx);
+        if (touches(changed, this.file, dir, this.platform)) await this.reload(cx);
       }
     });
   }

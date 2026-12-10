@@ -65,7 +65,7 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 
 ## Built from
 
-- **One mod**, `mods/test-run/`: `mod.json` is `{ "place": "none", "focusable": true }`, so it is only ever opened as a pane and `pane.go` can give it the keyboard. `main.js` is the view; `caseFile.js` holds the pure parts (parse and validate, summary, next untested case, grouping, applying edits, the submit line, the save loop); `saveQueue.js` runs one save at a time; `strings.js` the English and Chinese texts; `example.js` a sample run used only by `herdr-app check`; `icons/pass.svg`, `fail.svg`, `skip.svg`, `list.svg` are 24×24 line icons stroked in `currentColor`.
+- **One mod**, `mods/test-run/`: `mod.json` is `{ "place": "none", "focusable": true }`, so it is only ever opened as a pane and `pane.go` can give it the keyboard. `main.js` is the view; `caseFile.js` holds the pure parts (parse and validate, summary, next untested case, grouping, applying edits, the submit line, the save loop); `saveQueue.js` runs one save at a time; `paths.js` brings Windows paths to one form and compares them; `strings.js` the English and Chinese texts; `example.js` a sample run used only by `herdr-app check`; `icons/pass.svg`, `fail.svg`, `skip.svg`, `list.svg` are 24×24 line icons stroked in `currentColor`.
 - **Opened by the agent**, next to its own terminal:
 
   ```sh
@@ -115,6 +115,7 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 - `overflow_x_scrollbar()` fills its parent: put the scrolling case tabs inside a fixed-height row, or the strip eats the page.
 - `ScrollHandle.scroll_to_item` takes one request per layout. Revealing the neighbours and then the open tab takes three frames, so `render` hands them over one at a time with `cx.timer.after(16)`. Drop that queue in `check` mode, where render runs once and a pending timer is reported as stranded.
 - `watchFolder` reports the folder as well as files; reload when either the case file or its folder is named. The file is re-read after every change, so a large file costs a parse per edit.
+- Windows: one file has several path forms. `watchFolder` reports `\\?\C:\dir\run.json`, an agent in Git Bash passes `/c/dir/run.json` (its `$PWD`), others `C:\dir\run.json`. Compared as given, a change never matches the case file, and the pane misses the agent's edits. So on Windows only (`window()?.platform`), bring every path to `C:/dir/run.json` before using or comparing it, and compare without letter case. Leave paths untouched on macOS and Linux, where a backslash is a legal filename character, and during `herdr-app check`, where `window()` is null.
 - Icon paths are `mods/test-run/icons/…`. If the folder is renamed on install, rename these paths too.
 - `writeTextFile` and `watchFolder` work on this machine only: the case file must be local, even when the agent's space runs elsewhere.
 - Developing: a symlinked mod folder is not reloaded when its files change. Copy the folder into `~/.config/herdr-app/mods/` instead (`scripts/sync.sh`).
