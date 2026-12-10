@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   parseCaseFile, summarize, progressLine, groupCases, applyEdits, serialize,
-  failedWithoutNote, submitMessage, saveEdits,
+  failedWithoutNote, submitMessage, saveEdits, nextPending,
 } from "../mods/qa-checklist/caseFile.js";
 
 const base = () => ({
@@ -36,8 +36,33 @@ test("parse accepts a valid file and rejects bad ones with a reason", () => {
 test("summary treats a missing status as pending", () => {
   const s = summarize(base());
   assert.deepEqual(s, { pass: 0, fail: 1, skip: 0, pending: 2, total: 3 });
-  assert.equal(progressLine(s), "Passed 0/3 · Failed 1 · Skipped 0 · Pending 2");
-  assert.equal(submitMessage("/x.json", s), "[qa-checklist] Results submitted: /x.json (passed 0/3, failed 1, skipped 0, pending 2)");
+  assert.equal(progressLine(s), "1 of 3 tested");
+});
+
+test("submit message carries failed notes and pending ids on one line", () => {
+  const doc = base();
+  doc.cases[2].note = "Total did not\nupdate";
+  assert.equal(
+    submitMessage("/x.json", doc),
+    '[qa-checklist] Results submitted: /x.json (passed 0/3, failed 1, skipped 0, pending 2). Failed: C3 "Total did not update". Pending: C1, C2.',
+  );
+  assert.match(submitMessage("/x.json", { ...doc, submittedAt: "2026-12-10T00:00:00Z" }), /^\[qa-checklist\] Results resubmitted:/);
+});
+
+test("submit message shortens long notes and long lists", () => {
+  const cases = Array.from({ length: 12 }, (_, i) => ({ id: `F${i}`, title: "t", steps: [], status: "fail", note: "x".repeat(100) }));
+  const message = submitMessage("/x.json", { version: 1, title: "T", cases });
+  assert.ok(!message.includes("\n"));
+  assert.match(message, new RegExp(`F0 "${"x".repeat(79)}…"`));
+  assert.match(message, /F9 "x+…"; \+2 more in the file\./);
+  assert.ok(!message.includes("F10"));
+});
+
+test("nextPending looks after the current case and wraps around", () => {
+  const cases = ["pass", "pending", "pass", "pending", "pass"].map((status, i) => ({ id: `C${i}`, status }));
+  assert.equal(nextPending(cases, "C2")?.id, "C3");
+  assert.equal(nextPending(cases, "C3")?.id, "C1");
+  assert.equal(nextPending(cases.map((c) => ({ ...c, status: "pass" })), "C0"), undefined);
 });
 
 test("groups keep first-appearance order", () => {

@@ -48,7 +48,16 @@ export function summarize(doc) {
 }
 
 export function progressLine(s) {
-  return `Passed ${s.pass}/${s.total} · Failed ${s.fail} · Skipped ${s.skip} · Pending ${s.pending}`;
+  return `${s.total - s.pending} of ${s.total} tested`;
+}
+
+export function nextPending(cases, fromId) {
+  const start = cases.findIndex((c) => c.id === fromId);
+  for (let k = 1; k <= cases.length; k++) {
+    const c = cases[(start + k + cases.length) % cases.length];
+    if (c.id !== fromId && statusOf(c) === "pending") return c;
+  }
+  return undefined;
 }
 
 export function groupCases(doc) {
@@ -90,8 +99,28 @@ export function failedWithoutNote(doc) {
   return doc.cases.filter((c) => statusOf(c) === "fail" && !(c.note ?? "").trim());
 }
 
-export function submitMessage(path, s) {
-  return `[qa-checklist] Results submitted: ${path} (passed ${s.pass}/${s.total}, failed ${s.fail}, skipped ${s.skip}, pending ${s.pending})`;
+const NOTE_EXCERPT_CHARS = 80;
+const LISTED_FAILURES = 10;
+
+function excerpt(text) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > NOTE_EXCERPT_CHARS ? `${flat.slice(0, NOTE_EXCERPT_CHARS - 1)}…` : flat;
+}
+
+// One line: a newline would reach the agent's prompt as Enter.
+export function submitMessage(path, doc) {
+  const s = summarize(doc);
+  const verb = doc.submittedAt ? "resubmitted" : "submitted";
+  let message = `[qa-checklist] Results ${verb}: ${path} (passed ${s.pass}/${s.total}, failed ${s.fail}, skipped ${s.skip}, pending ${s.pending}).`;
+  const failed = doc.cases.filter((c) => statusOf(c) === "fail");
+  if (failed.length) {
+    const listed = failed.slice(0, LISTED_FAILURES).map((c) => `${c.id} "${excerpt(c.note ?? "")}"`).join("; ");
+    const more = failed.length > LISTED_FAILURES ? `; +${failed.length - LISTED_FAILURES} more in the file` : "";
+    message += ` Failed: ${listed}${more}.`;
+  }
+  const pending = doc.cases.filter((c) => statusOf(c) === "pending");
+  if (pending.length) message += ` Pending: ${pending.map((c) => c.id).join(", ")}.`;
+  return message;
 }
 
 // io: { read(path) -> Promise<string|null>, write(path, text, expected) -> Promise, rejecting when the file changed since `expected` }

@@ -3,13 +3,15 @@ import { v_flex, h_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { props, theme, readTextFile, writeTextFile, watchFolder, hc, checking, nextCommand, terminals } from "herdr";
 import {
   parseCaseFile, applyEdits, saveEdits, summarize, progressLine, groupCases, statusOf,
-  failedWithoutNote, submitMessage,
+  failedWithoutNote, submitMessage, nextPending,
 } from "./caseFile.js";
 import { EXAMPLE } from "./example.js";
 
 const MARKS = { pass: "✓", fail: "✗", skip: "–", pending: "○" };
 const KEY_TO_STATUS = { p: "pass", f: "fail", s: "skip" };
 const NOTE_SAVE_DELAY_MS = 600;
+const BUSY = new Set(["working", "blocked"]);
+const HINTS = "j/k move · Enter open · p/f/s mark (again to clear) · u undo · n note · Shift+Enter submit";
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
 export default class QaChecklist extends View {
@@ -20,9 +22,12 @@ export default class QaChecklist extends View {
     this.doc = null;
     this.problem = null;
     this.edits = new Map();
+    this.undo = [];
     this.selected = null;
     this.collapsed = false;
     this.footer = null;
+    this.queued = null;
+    this.sending = false;
     this.saving = false;
     this.saveAgain = false;
     this.noteSeq = 0;
@@ -30,16 +35,16 @@ export default class QaChecklist extends View {
     this.rowIndex = new Map();
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
-    this.note = InputState.new({ placeholder: "Note (required when failed)" });
+    this.note = InputState.new({ placeholder: "Add a note" });
     this.note.on("change", (_e, cx) => this.onNoteChange(cx));
-    this.note.on("submit", (_e, cx) => { this.note.blur(); this.handle.focus(); cx.notify(); });
+    this.note.on("submit", (_e, cx) => { this.leaveNote(); this.advanceFrom(this.selected); cx.notify(); });
     this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
     this.note.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
 
     if (checking()) {
       this.doc = EXAMPLE;
       this.file = "/example.json";
-      this.select("C1");
+      this.select("C2");
       return;
     }
     if (!this.file) {
@@ -113,6 +118,16 @@ export default class QaChecklist extends View {
     if (index !== undefined) this.scroll.scroll_to_item(index);
   }
 
+  advanceFrom(id) {
+    const next = nextPending(this.view().cases, id);
+    if (next) this.select(next.id);
+  }
+
+  leaveNote() {
+    this.note.blur();
+    this.handle.focus();
+  }
+
   move(delta) {
     const cases = this.view().cases;
     const i = cases.findIndex((c) => c.id === this.selected);
@@ -122,22 +137,29 @@ export default class QaChecklist extends View {
 
   edit(id, change, cx) {
     this.edits.set(id, { ...(this.edits.get(id) ?? {}), ...change });
-    this.footer = null;
+    this.footer = this.queued ? { text: "Changed after submitting, so the queued notification was cancelled. Submit again when done." } : null;
+    this.queued = null;
     this.save(cx);
   }
 
   mark(status, cx) {
     const c = this.view().cases.find((x) => x.id === this.selected);
-    if (!c) return;
-    const next = statusOf(c) === status ? "pending" : status;
+    if (!c) return null;
+    const previous = statusOf(c);
+    const next = previous === status ? "pending" : status;
+    this.undo.push({ id: c.id, status: previous });
     this.edit(c.id, { status: next }, cx);
-    if (next === "fail") {
-      this.note.focus();
-    } else if (next !== "pending") {
-      const after = this.view().cases.find((x) => statusOf(x) === "pending");
-      if (after) this.select(after.id);
-    }
+    if (next === "fail") this.note.focus();
+    else if (next !== "pending") this.advanceFrom(c.id);
     cx.notify();
+    return next;
+  }
+
+  undoLast(cx) {
+    const last = this.undo.pop();
+    if (!last) return;
+    this.edit(last.id, { status: last.status }, cx);
+    this.select(last.id);
   }
 
   onNoteChange(cx) {
@@ -172,6 +194,14 @@ export default class QaChecklist extends View {
     }));
   }
 
+  agent() {
+    return this.agentProp ?? (typeof this.doc?.agent === "string" ? this.doc.agent : null);
+  }
+
+  agentStatus(agent) {
+    return terminals().find((t) => t.address === agent)?.status ?? null;
+  }
+
   submit(cx) {
     const view = this.view();
     if (!view) return;
@@ -183,36 +213,58 @@ export default class QaChecklist extends View {
       cx.notify();
       return;
     }
-    this.footer = { text: "Submitting…" };
+    const previousSubmit = view.submittedAt;
+    this.footer = { text: "Saving…" };
+    this.queued = null;
     cx.notify();
     cx.spawn(async (cx) => {
       const saved = await this.save(cx, new Date().toISOString());
       if (!saved?.ok) return;
-      const agent = this.agentProp ?? (typeof this.doc.agent === "string" ? this.doc.agent : null);
+      const agent = this.agent();
+      const message = submitMessage(this.file, { ...this.doc, submittedAt: previousSubmit });
       if (!agent) {
         this.footer = { text: "Saved. No agent to notify: tell your agent the results are in the file." };
+      } else if (BUSY.has(this.agentStatus(agent))) {
+        this.queued = { agent, message };
+        this.footer = { text: `Saved. Will notify ${agent} when it is ready; keep this pane open.` };
       } else {
-        this.footer = await this.notify(agent, submitMessage(this.file, summarize(this.doc)));
+        await this.send(agent, message, cx);
       }
       cx.notify();
     });
   }
 
-  async notify(agent, message) {
-    const status = terminals().find((t) => t.address === agent)?.status;
-    if (status === "working" || status === "blocked") {
-      return { error: true, text: `${agent} is ${status}. Results are saved; submit again when it is ready.` };
-    }
+  async send(agent, message, cx) {
+    this.footer = { text: `Sending to ${agent}…` };
+    cx.notify();
     const r = await hc(["send", agent, "--json", message]);
-    if (r.code === 0) return { text: `Sent to ${agent}` };
+    if (r.code === 0) { this.footer = { ok: true, text: `Sent to ${agent}` }; return; }
     let detail = (r.stderr || r.stdout).trim();
     try { detail = JSON.parse(r.stdout || r.stderr).error?.message ?? detail; } catch {}
-    return { error: true, text: `Results are saved, but ${agent} was not notified (${detail}). Ask your agent to read the file.` };
+    this.footer = { error: true, text: `Results are saved, but ${agent} was not notified (${detail}). Ask your agent to read the file.` };
+  }
+
+  flushQueue(cx) {
+    if (!this.queued || this.sending || BUSY.has(this.agentStatus(this.queued.agent))) return;
+    const { agent, message } = this.queued;
+    this.queued = null;
+    this.sending = true;
+    cx.spawn(async (cx) => {
+      await this.send(agent, message, cx);
+      this.sending = false;
+      cx.notify();
+    });
+  }
+
+  cancelQueue(cx) {
+    this.queued = null;
+    this.footer = { text: "Notification cancelled. Results are saved in the file." };
+    cx.notify();
   }
 
   onKey(e, cx) {
     if (this.noteFocused) {
-      if (e.key === "escape") { this.note.blur(); this.handle.focus(); cx.stop_propagation(); cx.notify(); }
+      if (e.key === "escape") { this.leaveNote(); cx.stop_propagation(); cx.notify(); }
       return;
     }
     if (!this.doc) return;
@@ -222,6 +274,7 @@ export default class QaChecklist extends View {
     else if (k === "k" || k === "up") this.move(-1);
     else if (k === "enter") this.collapsed = !this.collapsed;
     else if (KEY_TO_STATUS[k]) this.mark(KEY_TO_STATUS[k], cx);
+    else if (k === "u") this.undoLast(cx);
     else if (k === "n") this.note.focus();
     else return;
     cx.stop_propagation();
@@ -229,34 +282,56 @@ export default class QaChecklist extends View {
   }
 
   render(cx) {
+    this.flushQueue(cx);
     const t = theme();
     const view = this.view();
-    const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))
-      .size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13);
+    const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))      .size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13);
     if (!view) return root.p(16).child(this.banner(t, this.problem ?? "Loading…"));
+    const s = summarize(view);
     return root
-      .child(this.header(t, view))
+      .child(this.header(t, view, s))
       .when(Boolean(this.problem), (el) => el.child(div().px(14).pb(8).child(this.banner(t, this.problem))))
       .child(this.list(t, view))
-      .child(this.footerBar(t));
+      .child(this.footerBar(t, s, cx));
   }
 
   banner(t, text) {
     return div().p(10).rounded(6).border_1().border_color(t.ansi1).text_color(t.foreground).text_size(12).child(text);
   }
 
-  header(t, view) {
-    return v_flex().px(14).pt(12).pb(10).gap(3).border_b_1().border_color(t.border)
-      .child(div().text_size(15).font_semibold().truncate().child(view.title))
-      .when(typeof view.env === "string" && view.env !== "", (el) => el.child(div().text_size(11.5).text_color(t.dim).truncate().child(view.env)))
-      .child(div().text_size(12).text_color(t.muted).child(progressLine(summarize(view))));
+  focusChip(t) {
+    const [label, color] = this.noteFocused ? ["Typing note · Esc to leave", t.accent]
+      : this.handle.is_focused() ? ["Keys active", t.accent]
+      : ["Click to use keys", t.muted];
+    return h_flex().flex_none().gap(5).items_center().text_size(11.5).text_color(t.muted)
+      .child(div().size(6).rounded(3).bg(color))
+      .child(label);
+  }
+
+  progressBar(t, s) {
+    const segments = [[s.pass, t.ansi2], [s.fail, t.ansi1], [s.skip, t.muted], [s.pending, t.border]]
+      .filter(([n]) => n > 0)
+      .map(([n, color], i) => div().id(`progress-${i}`).h_full().flex_grow(n).bg(color));
+    return h_flex().h(4).w_full().gap(2).rounded(2).overflow_hidden().children(segments);
+  }
+
+  header(t, view, s) {
+    return v_flex().px(14).pt(12).pb(10).gap(6).border_b_1().border_color(t.border)
+      .child(h_flex().gap(10).items_center().min_w(0)
+        .child(div().flex_1().min_w(0).text_size(15).font_semibold().truncate().child(view.title))
+        .child(this.focusChip(t)))
+      .when(typeof view.env === "string" && view.env !== "", (el) => el.child(div().text_size(12).text_color(t.muted).truncate().child(view.env)))
+      .child(this.progressBar(t, s))
+      .child(h_flex().gap(6).text_size(12)
+        .child(div().text_color(t.muted).child(progressLine(s)))
+        .when(s.fail > 0, (el) => el.child(div().text_color(t.ansi1).font_medium().child(`· ${s.fail} failed`))));
   }
 
   list(t, view) {
     const rows = [];
     this.rowIndex = new Map();
     for (const g of groupCases(view)) {
-      if (g.name) rows.push(div().id(`group-${rows.length}`).pt(10).pb(4).text_size(11.5).font_semibold().text_color(t.dim).child(g.name));
+      if (g.name) rows.push(div().id(`group-${rows.length}`).pt(10).pb(4).text_size(12).font_semibold().text_color(t.muted).child(g.name));
       for (const c of g.cases) {
         this.rowIndex.set(c.id, rows.length);
         rows.push(c.id === this.selected && !this.collapsed ? this.openCase(t, c) : this.caseRow(t, c, c.id === this.selected));
@@ -266,58 +341,101 @@ export default class QaChecklist extends View {
   }
 
   markColor(t, status) {
-    return status === "pass" ? t.ansi2 : status === "fail" ? t.ansi1 : t.dim;
+    return { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.foreground }[status];
   }
 
-  titleLine(t, c) {
+  selectionBorder(t) {
+    return this.handle.is_focused() || this.noteFocused ? t.accent : t.input;
+  }
+
+  titleLine(t, c, wrap) {
     const status = statusOf(c);
-    return h_flex().gap(8).items_center().min_w(0)
-      .child(div().w(14).font_semibold().text_color(this.markColor(t, status)).child(MARKS[status]))
-      .child(div().text_color(t.dim).child(c.id))
-      .child(div().flex_1().min_w(0).truncate().child(c.title));
+    const title = div().flex_1().min_w(0).text_color(status === "pending" || wrap ? t.foreground : t.muted).child(c.title);
+    return h_flex().gap(8).items_start().min_w(0)
+      .child(div().w(14).flex_none().font_semibold().text_color(this.markColor(t, status)).child(MARKS[status]))
+      .child(div().flex_none().text_color(t.muted).child(c.id))
+      .child(wrap ? title : title.truncate());
+  }
+
+  failNote(t, c) {
+    const note = (c.note ?? "").trim();
+    return note
+      ? div().pl(22).text_size(12).text_color(t.muted).truncate().child(note.split("\n")[0])
+      : div().pl(22).text_size(12).text_color(t.ansi1).child("Needs a note");
   }
 
   caseRow(t, c, selected) {
-    return div().id(`case-${c.id}`).px(10).py(6).rounded(6).border_1().border_color(selected ? t.accent : t.border)
+    return v_flex().id(`case-${c.id}`).gap(2).px(10).py(6).rounded(6).border_1().border_color(selected ? this.selectionBorder(t) : t.border)
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.select(c.id); this.handle.focus(); cx.notify(); })
-      .child(this.titleLine(t, c));
+      .child(this.titleLine(t, c, false))
+      .when(statusOf(c) === "fail", (el) => el.child(this.failNote(t, c)));
+  }
+
+  stepList(t, c) {
+    return v_flex().gap(6).children(c.steps.map((s, i) => h_flex().id(`step-${c.id}-${i}`).gap(6).items_start()
+      .child(div().w(16).flex_none().text_size(12.5).text_color(t.muted).child(`${i + 1}.`))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(TextView.markdown(`step-${c.id}-${i}-action`, s.action).text_size(12.5))
+        .child(h_flex().gap(4).items_start().text_size(12.5).text_color(t.muted)
+          .child(div().flex_none().child("→"))
+          .child(div().flex_1().min_w(0).child(TextView.markdown(`step-${c.id}-${i}-expected`, s.expected).text_size(12.5)))))));
+  }
+
+  markButton(t, c, label, value) {
+    const on = statusOf(c) === value;
+    const color = this.markColor(t, value);
+    return h_flex().id(`${value}-${c.id}`).h(28).px(14).items_center().rounded(6).border_1()
+      .border_color(on ? color : t.input).bg(on ? color + "26" : t.raised).text_size(12).font_medium()
+      .text_color(t.foreground).cursor_pointer().hover((s) => s.opacity(0.88))
+      .on_click((_e, cx) => {
+        this.select(c.id);
+        if (this.mark(value, cx) !== "fail") this.handle.focus();
+      })
+      .child(on ? `${MARKS[value]} ${label}` : label);
   }
 
   openCase(t, c) {
     const status = statusOf(c);
-    const steps = c.steps.map((s, i) => `${i + 1}. ${s.action}\n   → ${s.expected}`).join("\n");
-    const button = (id, label, value) => {
-      const on = status === value;
-      const color = this.markColor(t, value);
-      return h_flex().id(`${id}-${c.id}`).h(28).px(14).items_center().rounded(6).border_1()
-        .border_color(on ? color : t.input).bg(on ? t.selected : t.raised).text_size(12).font_medium()
-        .text_color(on ? color : t.foreground).cursor_pointer().hover((s) => s.opacity(0.88))
-        .on_click((_e, cx) => { this.select(c.id); this.mark(value, cx); this.handle.focus(); })
-        .child(label);
-    };
-    return v_flex().id(`case-${c.id}`).p(10).gap(8).rounded(6).border_1().border_color(t.accent).bg(t.surface)
-      .child(div().id(`case-title-${c.id}`).cursor_pointer().on_click((_e, cx) => { this.collapsed = true; cx.notify(); }).child(this.titleLine(t, c)))
+    const noteMissing = status === "fail" && !(c.note ?? "").trim();
+    return v_flex().id(`case-${c.id}`).p(10).gap(10).rounded(6).border_1().border_color(this.selectionBorder(t)).bg(t.surface)
+      .child(div().id(`case-title-${c.id}`).cursor_pointer().on_click((_e, cx) => { this.collapsed = true; cx.notify(); }).child(this.titleLine(t, c, true)))
       .when(typeof c.preconditions === "string" && c.preconditions !== "", (el) => el.child(
-        v_flex().gap(2).child(div().text_size(11.5).text_color(t.dim).child("Before you start"))
+        v_flex().gap(2).child(div().text_size(12).text_color(t.muted).child("Before you start"))
           .child(TextView.markdown(`pre-${c.id}`, c.preconditions).text_size(12.5))))
-      .when(c.steps.length > 0, (el) => el.child(TextView.markdown(`steps-${c.id}`, steps).text_size(12.5)))
+      .when(c.steps.length > 0, (el) => el.child(this.stepList(t, c)))
       .child(h_flex().gap(8)
-        .child(button("pass", "Pass", "pass"))
-        .child(button("fail", "Fail", "fail"))
-        .child(button("skip", "Skip", "skip")))
-      .child(Input.new(this.note).h(30).px(8).rounded(6).border_1()
-        .border_color(this.noteFocused ? t.accent : status === "fail" && !(c.note ?? "").trim() ? t.ansi1 : t.input)
-        .bg(t.background).text_size(12.5).text_color(t.foreground));
+        .child(this.markButton(t, c, "Pass", "pass"))
+        .child(this.markButton(t, c, "Fail", "fail"))
+        .child(this.markButton(t, c, "Skip", "skip")))
+      .child(v_flex().gap(4)
+        .when(noteMissing, (el) => el.child(div().text_size(12).text_color(t.ansi1).child("What went wrong? A failed case needs a note.")))
+        .child(Input.new(this.note).h(30).px(8).rounded(6).border_1()
+          .border_color(this.noteFocused ? t.accent : noteMissing ? t.ansi1 : t.input)
+          .bg(t.background).text_size(12.5).text_color(t.foreground)));
   }
 
-  footerBar(t) {
-    const submit = h_flex().id("qa-submit").h(30).px(14).items_center().rounded(6).bg(t.solid).text_color(t.solid_foreground)
-      .text_size(12.5).font_semibold().cursor_pointer().hover((s) => s.opacity(0.88))
+  footerMessage(t) {
+    const f = this.footer;
+    const color = f.error ? t.ansi1 : t.muted;
+    return h_flex().gap(6).min_w(0).text_size(12)
+      .when(Boolean(f.ok), (el) => el.child(div().flex_none().text_color(t.ansi2).font_semibold().child("✓")))
+      .child(div().flex_1().min_w(0).text_color(color).child(f.text))
+      .when(Boolean(this.queued), (el) => el.child(div().id("qa-cancel-queue").flex_none().text_color(t.accent).cursor_pointer()
+        .on_click((_e, cx) => this.cancelQueue(cx)).child("Cancel")));
+  }
+
+  footerBar(t, s) {
+    const ready = s.pending === 0;
+    const submit = h_flex().id("qa-submit").flex_none().h(30).px(14).items_center().rounded(6).text_size(12.5).font_semibold()
+      .bg(ready ? t.solid : t.raised).text_color(ready ? t.solid_foreground : t.foreground).border_1().border_color(ready ? t.solid : t.input)
+      .cursor_pointer().hover((st) => st.opacity(0.88))
       .on_click((_e, cx) => this.submit(cx)).child("Submit results");
-    const note = this.footer
-      ? div().flex_1().min_w(0).text_size(12).text_color(this.footer.error ? t.ansi1 : t.muted).child(this.footer.text)
-      : div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child("j/k move · p/f/s mark · n note · Esc list · Shift+Enter submit");
-    return h_flex().px(14).py(10).gap(12).items_center().border_t_1().border_color(t.border).child(submit).child(note);
+    const hint = ready ? "All cases marked · Shift+Enter to submit" : HINTS;
+    return h_flex().px(14).py(10).gap(12).items_center().border_t_1().border_color(t.border)
+      .child(submit)
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .when(Boolean(this.footer), (el) => el.child(this.footerMessage(t)))
+        .child(div().text_size(11.5).text_color(ready ? t.foreground : t.muted).truncate().child(hint)));
   }
 }
