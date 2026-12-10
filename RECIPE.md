@@ -65,7 +65,7 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 
 ## Built from
 
-- **One mod**, `mods/test-run/`: `mod.json` is `{ "place": "none", "focusable": true }`, so it is only ever opened as a pane and `pane.go` can give it the keyboard. `main.js` is the view; `caseFile.js` holds the pure parts (parse and validate, summary, next untested case, grouping, applying edits, the submit line, the save loop); `strings.js` the English and Chinese texts; `example.js` a sample run used only by `herdr-app check`; `icons/pass.svg`, `fail.svg`, `skip.svg`, `list.svg` are 24×24 line icons stroked in `currentColor`.
+- **One mod**, `mods/test-run/`: `mod.json` is `{ "place": "none", "focusable": true }`, so it is only ever opened as a pane and `pane.go` can give it the keyboard. `main.js` is the view; `caseFile.js` holds the pure parts (parse and validate, summary, next untested case, grouping, applying edits, the submit line, the save loop); `saveQueue.js` runs one save at a time; `strings.js` the English and Chinese texts; `example.js` a sample run used only by `herdr-app check`; `icons/pass.svg`, `fail.svg`, `skip.svg`, `list.svg` are 24×24 line icons stroked in `currentColor`.
 - **Opened by the agent**, next to its own terminal:
 
   ```sh
@@ -107,6 +107,8 @@ Every text is in English or Traditional Chinese (`zh-TW`).
 ## Watch out
 
 - The notification is pasted into the agent's prompt. Keep it on one line: a newline is an Enter. Do not wait for the agent to be idle before sending (an agent that just finished a turn reports `done`, so `hc send --if idle` refuses it), and do not hold the Submit button until `hc` returns: with a draft in the prompt that can take a minute or more, and there is no way to cancel it.
+- Run one save at a time, and let a save asked for meanwhile (a mark, a note, a submit) join the next round and get that round's result. Returning early instead drops a submit's `submittedAt` and its notification. A save that throws counts as failed, or no later save runs.
+- `hc()` can reject: catch it, show it as not notified, and clear the in-flight flag in `finally`.
 - Track one notification in flight. Without it, every press while `hc` is holding starts another send, and the agent later gets them all at once.
 - Save with a retry loop: re-read the file, apply only this pane's pending `status`/`note` edits, write with the text just read as `expected`, retry up to three times when the agent wrote in between. Never write the whole document from memory.
 - `render` may not create state. `InputState` is made in `init`, and its placeholder is fixed when it is made, so there is one note input per language, kept in step.

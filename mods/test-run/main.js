@@ -6,6 +6,7 @@ import {
   failedWithoutNote, submitMessage, nextPending, openingPage,
 } from "./caseFile.js";
 import { EXAMPLE } from "./example.js";
+import { createSaveQueue } from "./saveQueue.js";
 import { LANGS, LANG_LABELS, resolveLang, tr } from "./strings.js";
 
 const MARKS = { pass: "✓", fail: "✗", skip: "–", pending: "○" };
@@ -32,8 +33,7 @@ export default class TestRun extends View {
     this.footer = null;
     this.submitting = false;
     this.notifying = false;
-    this.saving = false;
-    this.saveAgain = false;
+    this.saveQueue = createSaveQueue((submittedAt) => this.saveOnce(submittedAt));
     this.noteSeq = 0;
     this.noteFocused = false;
     this.rowIndex = new Map();
@@ -241,26 +241,19 @@ export default class TestRun extends View {
   }
 
   save(cx, submittedAt) {
-    if (this.saving) { this.saveAgain = true; return Promise.resolve(); }
-    this.saving = true;
-    return new Promise((resolve) => cx.spawn(async (cx) => {
-      let result;
-      do {
-        this.saveAgain = false;
-        const snapshot = new Map(this.edits);
-        result = await saveEdits(io, this.file, snapshot, { submittedAt });
-        submittedAt = undefined;
-        if (result.ok) {
-          this.doc = result.doc;
-          for (const [id, change] of snapshot) if (this.edits.get(id) === change) this.edits.delete(id);
-        } else {
-          this.footer = { error: true, raw: result.error };
-        }
-      } while (result.ok && this.saveAgain);
-      this.saving = false;
-      cx.notify();
-      resolve(result);
-    }));
+    return this.saveQueue(submittedAt, (loop) => cx.spawn(async (cx) => { await loop(); cx.notify(); }));
+  }
+
+  async saveOnce(submittedAt) {
+    const snapshot = new Map(this.edits);
+    const result = await saveEdits(io, this.file, snapshot, { submittedAt });
+    if (result.ok) {
+      this.doc = result.doc;
+      for (const [id, change] of snapshot) if (this.edits.get(id) === change) this.edits.delete(id);
+    } else {
+      this.footer = { error: true, raw: result.error };
+    }
+    return result;
   }
 
   agent() {
@@ -303,14 +296,23 @@ export default class TestRun extends View {
       if (this.notifying && this.footer?.key === "sending") { this.footer = { key: "waitingForDraft", vars: { agent } }; cx.notify(); }
     });
     cx.spawn(async (cx) => {
-      await this.send(agent, message);
-      this.notifying = false;
-      cx.notify();
+      try {
+        await this.send(agent, message);
+      } finally {
+        this.notifying = false;
+        cx.notify();
+      }
     });
   }
 
   async send(agent, message) {
-    const r = await hc(["send", agent, "--json", message]);
+    let r;
+    try {
+      r = await hc(["send", agent, "--json", message]);
+    } catch (e) {
+      this.footer = { error: true, key: "notNotified", vars: { agent, detail: String(e?.message ?? e) } };
+      return;
+    }
     if (r.code === 0) { this.footer = { ok: true, key: "sent", vars: { agent } }; return; }
     let detail = (r.stderr || r.stdout).trim();
     try { detail = JSON.parse(r.stdout || r.stderr).error?.message ?? detail; } catch {}
