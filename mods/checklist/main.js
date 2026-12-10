@@ -14,7 +14,7 @@ const BUSY = new Set(["working", "blocked"]);
 const HINTS = "Shift+Enter submit · p/f/s mark (again to clear) · j/k move · Enter open · n note · u undo";
 const io = { read: (path) => readTextFile(path), write: (path, text, expected) => writeTextFile(path, text, expected) };
 
-export default class QaChecklist extends View {
+export default class Checklist extends View {
   init(_props, cx) {
     const p = props() ?? {};
     this.file = typeof p.file === "string" ? p.file : null;

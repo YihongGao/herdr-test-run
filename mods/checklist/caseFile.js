@@ -111,7 +111,7 @@ function excerpt(text) {
 export function submitMessage(path, doc) {
   const s = summarize(doc);
   const verb = doc.submittedAt ? "resubmitted" : "submitted";
-  let message = `[qa-checklist] Results ${verb}: ${path} (passed ${s.pass}/${s.total}, failed ${s.fail}, skipped ${s.skip}, pending ${s.pending}).`;
+  let message = `[checklist] Results ${verb}: ${path} (passed ${s.pass}/${s.total}, failed ${s.fail}, skipped ${s.skip}, pending ${s.pending}).`;
   const failed = doc.cases.filter((c) => statusOf(c) === "fail");
   if (failed.length) {
     const listed = failed.slice(0, LISTED_FAILURES).map((c) => `${c.id} "${excerpt(c.note ?? "")}"`).join("; ");
