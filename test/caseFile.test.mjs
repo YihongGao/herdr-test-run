@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseCaseFile, summarize, progressLine, groupCases, applyEdits, serialize,
+  parseCaseFile, summarize, groupCases, applyEdits, serialize,
   failedWithoutNote, submitMessage, saveEdits, nextPending,
 } from "../mods/checklist/caseFile.js";
 
@@ -36,7 +36,6 @@ test("parse accepts a valid file and rejects bad ones with a reason", () => {
 test("summary treats a missing status as pending", () => {
   const s = summarize(base());
   assert.deepEqual(s, { pass: 0, fail: 1, skip: 0, pending: 2, total: 3 });
-  assert.equal(progressLine(s), "1 of 3 tested");
 });
 
 test("submit message carries failed notes and pending ids on one line", () => {

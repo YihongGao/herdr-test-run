@@ -47,10 +47,6 @@ export function summarize(doc) {
   return { ...counts, total: doc.cases.length };
 }
 
-export function progressLine(s) {
-  return `${s.total - s.pending} of ${s.total} tested`;
-}
-
 export function nextPending(cases, fromId) {
   const start = cases.findIndex((c) => c.id === fromId);
   for (let k = 1; k <= cases.length; k++) {
