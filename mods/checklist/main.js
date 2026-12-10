@@ -37,7 +37,7 @@ export default class Checklist extends View {
     this.rowIndex = new Map();
     this.handle = cx.focus_handle();
     this.scroll = ScrollHandle.new();
-    this.makeNote(this.lang());
+    this.notes = Object.fromEntries(LANGS.map((lang) => [lang, this.makeNote(lang)]));
 
     if (checking()) {
       this.doc = EXAMPLE;
@@ -66,13 +66,28 @@ export default class Checklist extends View {
     return tr(this.lang(), key, vars);
   }
 
+  get note() {
+    return this.notes[this.lang()];
+  }
+
+  // One input per language, because the placeholder is fixed at creation and render may not create state.
   makeNote(lang) {
-    this.noteLang = lang;
-    this.note = InputState.new({ placeholder: tr(lang, "notePlaceholder"), value: this.note?.value() ?? "" });
-    this.note.on("change", (_e, cx) => this.onNoteChange(cx));
-    this.note.on("submit", (_e, cx) => { this.leaveNote(); this.advanceFrom(this.selected); cx.notify(); });
-    this.note.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
-    this.note.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+    const state = InputState.new({ placeholder: tr(lang, "notePlaceholder") });
+    state.on("change", (_e, cx) => {
+      if (this.syncingNotes) return;
+      this.setNoteValue(state.value());
+      this.onNoteChange(cx);
+    });
+    state.on("submit", (_e, cx) => { this.leaveNote(); this.advanceFrom(this.selected); cx.notify(); });
+    state.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
+    state.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+    return state;
+  }
+
+  setNoteValue(value) {
+    this.syncingNotes = true;
+    for (const state of Object.values(this.notes)) if (state.value() !== value) state.set_value(value);
+    this.syncingNotes = false;
   }
 
   async close() {
@@ -128,7 +143,7 @@ export default class Checklist extends View {
     this.selected = id;
     this.collapsed = false;
     const c = this.view()?.cases.find((x) => x.id === id);
-    this.note.set_value(c?.note ?? "");
+    this.setNoteValue(c?.note ?? "");
     const index = this.rowIndex.get(id);
     if (index !== undefined) this.scroll.scroll_to_item(index);
   }
@@ -298,7 +313,6 @@ export default class Checklist extends View {
 
   render(cx) {
     this.flushQueue(cx);
-    if (this.noteLang !== this.lang()) this.makeNote(this.lang());
     const t = theme();
     const view = this.view();
     const root = v_flex().id("qa-root").track_focus(this.handle).on_key_down((e, cx) => this.onKey(e, cx))      .size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13);
