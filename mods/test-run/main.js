@@ -412,16 +412,20 @@ export default class TestRun extends View {
     return svg(`mods/test-run/icons/${status}.svg`).size(12).flex_none().text_color(this.markColor(t, status));
   }
 
-  tab(t, id, icon, label) {
+  // The line under each case tab carries its status; the open tab is marked in the tab itself.
+  tab(t, id, icon, label, status) {
     const on = this.page === id;
+    const colors = { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.border };
+    const line = status ? colors[status] : null;
     return v_flex().id(`tab-${id ?? "overview"}`).flex_none().h_full().cursor_pointer()
+      .when(on, (el) => el.bg(t.raised).rounded_t(6))
       .on_click((_e, cx) => { this.open(id); this.handle.focus(); cx.notify(); })
       .child(h_flex().flex_1().px(8).gap(5).items_center().text_size(12.5)
         .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold())
         .hover((s) => s.text_color(t.foreground))
         .child(icon)
         .child(label))
-      .child(div().h(2).mx(4).rounded(1).when(on, (el) => el.bg(t.accent)));
+      .child(div().h(3).mx(4).rounded(1).when(Boolean(line), (el) => el.bg(line)));
   }
 
   tabStrip(t, ordered) {
@@ -429,19 +433,12 @@ export default class TestRun extends View {
       svg("mods/test-run/icons/list.svg").size(13).flex_none().text_color(this.page === OVERVIEW ? t.accent : t.muted),
       this.t("overview"));
     const divider = div().flex_none().w(1).h(14).mx(4).bg(t.border);
-    const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id));
+    const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id, statusOf(c)));
     return h_flex().flex_none().h(36).px(8).items_center().border_b_1().border_color(t.border)
       .child(overview)
       .child(divider)
       .child(h_flex().id("qa-tabs").flex_1().min_w(0).h_full().items_center().overflow_x_scrollbar().track_scroll(this.tabScroll)
         .children(cases));
-  }
-
-  progressBar(t, s) {
-    const segments = [[s.pass, t.ansi2], [s.fail, t.ansi1], [s.skip, t.muted], [s.pending, t.border]]
-      .filter(([n]) => n > 0)
-      .map(([n, color], i) => div().id(`progress-${i}`).h_full().flex_grow(n).bg(color));
-    return h_flex().h(4).w_full().gap(2).rounded(2).overflow_hidden().children(segments);
   }
 
   block(t, label, labelColor, body, style) {
@@ -457,11 +454,9 @@ export default class TestRun extends View {
       rows.push(this.block(t, this.t("aboutRun"), t.accent, TextView.markdown("run-context", view.context).text_size(12.5),
         (el) => el.bg(t.accent + "14")));
     }
-    rows.push(v_flex().gap(6).pt(4)
-      .child(this.progressBar(t, s))
-      .child(h_flex().gap(6).text_size(12)
-        .child(div().text_color(t.muted).child(this.t("tested", { done: s.total - s.pending, total: s.total })))
-        .when(s.fail > 0, (el) => el.child(div().text_color(t.ansi1).font_medium().child(this.t("failedCount", { n: s.fail }))))));
+    rows.push(h_flex().pt(4).gap(6).text_size(12)
+      .child(div().text_color(t.muted).child(this.t("tested", { done: s.total - s.pending, total: s.total })))
+      .when(s.fail > 0, (el) => el.child(div().text_color(t.ansi1).font_medium().child(this.t("failedCount", { n: s.fail })))));
     for (const g of groupCases(view)) {
       if (g.name) rows.push(div().id(`group-${rows.length}`).pt(6).text_size(12).font_semibold().text_color(t.muted).child(g.name));
       for (const c of g.cases) {
@@ -506,7 +501,7 @@ export default class TestRun extends View {
   }
 
   stepList(t, c) {
-    return v_flex().gap(8).children(c.steps.map((s, i) => h_flex().id(`step-${c.id}-${i}`).gap(8).items_start()
+    return v_flex().gap(20).children(c.steps.map((s, i) => h_flex().id(`step-${c.id}-${i}`).gap(8).items_start()
       .child(div().w(18).h(18).flex_none().rounded(9).bg(t.raised).text_size(11).font_semibold().text_color(t.muted)
         .flex().items_center().justify_center().child(String(i + 1)))
       .child(v_flex().flex_1().min_w(0).gap(4)
@@ -532,7 +527,7 @@ export default class TestRun extends View {
     const noteMissing = status === "fail" && !(c.note ?? "").trim();
     const where = [c.group, this.t("position", { n: ordered.indexOf(c) + 1, total: ordered.length })].filter(Boolean).join(" · ");
     const text = (v) => typeof v === "string" && v.trim() !== "";
-    return v_flex().id("qa-body").flex_1().min_h(0).px(14).py(12).gap(12).overflow_y_scrollbar().track_scroll(this.bodyScroll)
+    return v_flex().id("qa-body").flex_1().min_h(0).px(14).py(12).gap(20).overflow_y_scrollbar().track_scroll(this.bodyScroll)
       .child(v_flex().gap(2)
         .child(div().text_size(12).text_color(t.muted).child(where))
         .child(h_flex().gap(8).items_start().min_w(0)
