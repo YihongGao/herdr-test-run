@@ -412,11 +412,10 @@ export default class TestRun extends View {
     return svg(`mods/test-run/icons/${status}.svg`).size(12).flex_none().text_color(this.markColor(t, status));
   }
 
-  // The line under each case tab carries its status; the open tab is marked in the tab itself.
+  // A marked case's tab has a line in its status color; the open tab is marked in the tab itself.
   tab(t, id, icon, label, status) {
     const on = this.page === id;
-    const colors = { pass: t.ansi2, fail: t.ansi1, skip: t.muted, pending: t.border };
-    const line = status ? colors[status] : null;
+    const line = status && status !== "pending" ? this.markColor(t, status) : null;
     return v_flex().id(`tab-${id ?? "overview"}`).flex_none().h_full().cursor_pointer()
       .when(on, (el) => el.bg(t.raised).rounded_t(6))
       .on_click((_e, cx) => { this.open(id); this.handle.focus(); cx.notify(); })
@@ -433,7 +432,10 @@ export default class TestRun extends View {
       svg("mods/test-run/icons/list.svg").size(13).flex_none().text_color(this.page === OVERVIEW ? t.accent : t.muted),
       this.t("overview"));
     const divider = div().flex_none().w(1).h(14).mx(4).bg(t.border);
-    const cases = ordered.map((c) => this.tab(t, c.id, this.statusIcon(t, statusOf(c)), c.id, statusOf(c)));
+    const cases = ordered.map((c) => {
+      const status = statusOf(c);
+      return this.tab(t, c.id, this.statusIcon(t, status), c.id, status);
+    });
     return h_flex().flex_none().h(36).px(8).items_center().border_b_1().border_color(t.border)
       .child(overview)
       .child(divider)
