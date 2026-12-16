@@ -420,8 +420,8 @@ export default class TestRun extends View {
       .when(on, (el) => el.bg(t.raised).rounded_t(6))
       .on_click((_e, cx) => { this.open(id); this.handle.focus(); cx.notify(); })
       .child(h_flex().flex_1().px(8).gap(5).items_center().text_size(12.5)
-        .text_color(on ? t.foreground : t.muted).when(on, (el) => el.font_semibold())
-        .hover((s) => s.text_color(t.foreground))
+        .text_color(on ? t.accent : t.muted).when(on, (el) => el.font_semibold())
+        .when(!on, (el) => el.hover((s) => s.text_color(t.foreground)))
         .child(icon)
         .child(label))
       .child(div().h(3).mx(4).rounded(1).when(Boolean(line), (el) => el.bg(line)));
